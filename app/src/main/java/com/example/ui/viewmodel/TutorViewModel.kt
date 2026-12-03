@@ -8,7 +8,7 @@ import com.example.data.ai.AiCodeReviewResult
 import com.example.data.ai.AiSessionContext
 import com.example.data.ai.AiTurnEvent
 import com.example.data.ai.AiTutorRepository
-import com.example.data.ai.FirebaseRequiredPlaceholderAiRepository
+import com.example.data.ai.FirebaseAiLogicRepository
 import com.example.data.local.AetherDatabase
 import com.example.data.local.AppPreferences
 import com.example.data.local.AppPreferencesState
@@ -103,7 +103,7 @@ class TutorViewModel @JvmOverloads constructor(
         dao = AetherDatabase.getInstance(application).aetherDao(),
         prefs = AppPreferences(application)
     ),
-    private val aiRepository: AiTutorRepository = FirebaseRequiredPlaceholderAiRepository()
+    private val aiRepository: AiTutorRepository = FirebaseAiLogicRepository(application)
 ) : AndroidViewModel(application) {
 
     private data class EphemeralState(

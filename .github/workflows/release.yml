@@ -37,23 +37,14 @@ jobs:
             base64 -d debug.keystore.base64 > debug.keystore
           fi
           chmod +x gradlew
-          if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
-            echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > /tmp/release-upload.jks
-            echo "KEYSTORE_PATH=/tmp/release-upload.jks" >> "$GITHUB_ENV"
-            echo "STORE_PASSWORD=$RELEASE_STORE_PASSWORD" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=$RELEASE_KEY_PASSWORD" >> "$GITHUB_ENV"
-          else
-            keytool -genkeypair -v \
-              -keystore /tmp/release-upload.jks \
-              -alias upload \
-              -keyalg RSA -keysize 2048 -validity 365 \
-              -storepass ci_temp_pass \
-              -keypass ci_temp_pass \
-              -dname "CN=AetherTutorRelease, O=Release, C=FR"
-            echo "KEYSTORE_PATH=/tmp/release-upload.jks" >> "$GITHUB_ENV"
-            echo "STORE_PASSWORD=ci_temp_pass" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=ci_temp_pass" >> "$GITHUB_ENV"
+          if [ -z "$RELEASE_KEYSTORE_BASE64" ] || [ -z "$RELEASE_STORE_PASSWORD" ] || [ -z "$RELEASE_KEY_PASSWORD" ]; then
+            echo "::error::Configure RELEASE_KEYSTORE_BASE64, STORE_PASSWORD, and KEY_PASSWORD before publishing a release."
+            exit 1
           fi
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > /tmp/release-upload.jks
+          echo "KEYSTORE_PATH=/tmp/release-upload.jks" >> "$GITHUB_ENV"
+          echo "STORE_PASSWORD=$RELEASE_STORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$RELEASE_KEY_PASSWORD" >> "$GITHUB_ENV"
 
       - name: Run Unit Tests
         run: bash ./gradlew :app:testDebugUnitTest --no-daemon
