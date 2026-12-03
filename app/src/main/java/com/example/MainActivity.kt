@@ -45,7 +45,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.domain.curriculum.CurriculumCatalog
@@ -192,7 +194,17 @@ fun AetherAppRoot(viewModel: TutorViewModel) {
                                         contentDescription = dest.labelFr
                                     )
                                 },
-                                label = { Text(dest.labelFr) },
+                                label = {
+                                    Text(
+                                        text = dest.labelFr,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            letterSpacing = 0.sp
+                                        ),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
                                 modifier = Modifier.testTag("nav_${dest.route}")
                             )
                         }

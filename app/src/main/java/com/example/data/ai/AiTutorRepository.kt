@@ -2,6 +2,7 @@ package com.example.data.ai
 
 import com.example.data.local.DEFAULT_GEMINI_MODEL
 import com.example.domain.curriculum.CurriculumCatalog
+import com.example.domain.curriculum.PythonKnowledgeBase
 import com.example.domain.engine.CodeExerciseValidator
 import com.example.domain.engine.DecisionEngine
 import com.example.domain.engine.DecisionIntent
@@ -103,32 +104,21 @@ class HybridAiTutorRepository(
         return geminiClient.validateApiKey(apiKey, modelId)
     }
 
-    override fun streamMentorTurn(userPrompt: String, context: AiSessionContext): Flow<AiTurnEvent> = flow {
+    override fun streamMentorTurn(userPrompt: String, context: AiSessionContext): Flow<AiTurnEvent> {
         val cleanKey = context.apiKey.trim()
         if (cleanKey.isNotEmpty()) {
-            val systemInstruction = buildMentorSystemInstruction(context)
+            val systemInstruction = buildMentorSystemInstruction(userPrompt, context)
             val contents = buildChatContents(userPrompt, context.recentMessages)
-            val finalText = geminiClient.streamChatWithTools(
+            return geminiClient.streamChatWithTools(
                 apiKey = cleanKey,
                 modelId = context.modelId,
                 systemInstruction = systemInstruction,
-                initialContents = contents,
-                onStatus = { status -> emit(AiTurnEvent.ToolStatus(status)) },
-                onTextDelta = { delta -> emit(AiTurnEvent.StreamingDelta(delta)) },
-                onToolCall = { tool -> emit(AiTurnEvent.ToolDispatched(tool)) }
+                initialContents = contents
             )
-            emit(
-                AiTurnEvent.Completed(
-                    finalText = finalText,
-                    renderPayloadJson = null,
-                    isPlaceholderNotice = false
-                )
-            )
-            return@flow
         }
 
         // Deterministic local fallback when no user API key has been configured yet
-        streamLocalFallbackTurn(userPrompt, context).collect { emit(it) }
+        return streamLocalFallbackTurn(userPrompt, context)
     }
 
     override suspend fun reviewCode(
@@ -147,10 +137,18 @@ class HybridAiTutorRepository(
 
         val cleanKey = apiKey.trim()
         if (cleanKey.isEmpty()) {
-            val explanation = if (localResult.isValid) {
-                "[Mode local sans clé API]\n${localResult.diagnosticMessage}\n\nBon réflexe : vérifie toujours les cas limites et garde des noms explicites."
+            val textbookHint = if (!localResult.isValid && language == ProgrammingLanguage.PYTHON) {
+                "\n\n" + PythonKnowledgeBase.formatOfflineTutorExplanation(
+                    query = "${localResult.detectedErrorType.orEmpty()} ${localResult.diagnosticMessage} $code",
+                    notionId = notionId
+                )
             } else {
-                "[Mode local sans clé API]\n${localResult.diagnosticMessage}"
+                ""
+            }
+            val explanation = if (localResult.isValid) {
+                "[Mode local sans clé API]\n${localResult.diagnosticMessage}\n\nBon réflexe : vérifie toujours les cas limites, le nommage snake_case et l'absence d'effets de bord involontaires."
+            } else {
+                "[Mode local sans clé API]\n${localResult.diagnosticMessage}$textbookHint"
             }
             return AiCodeReviewResult(
                 isValid = localResult.isValid,
@@ -163,9 +161,19 @@ class HybridAiTutorRepository(
             )
         }
 
+        val pythonGuidance = if (language == ProgrammingLanguage.PYTHON) {
+            "\n\n" + PythonKnowledgeBase.formatContextForGemini(
+                query = "$code ${exercise?.statement.orEmpty()} ${localResult.diagnosticMessage}",
+                notionId = notionId
+            )
+        } else {
+            ""
+        }
+
         val systemInstruction = """
             Tu es un mentor de programmation bienveillant et exigeant en français.
             Analyse le code soumis par l'apprenant. Ne donne pas toute la solution d'emblée si une piste suffit, sauf si le code est déjà juste.
+            $pythonGuidance
             Réponds UNIQUEMENT en JSON valide avec les champs :
             {
               "is_valid": boolean,
@@ -245,8 +253,14 @@ class HybridAiTutorRepository(
                 .joinToString(", ") { it.title }
                 .ifBlank { "Aucune notion encore validée (niveau débutant)" }
 
+            val pythonProjectNotes = if (course.language == ProgrammingLanguage.PYTHON) {
+                "\nAppuie-toi sur la pédagogie Python (Think Python 2e, Python for Everybody, OpenStax) : noms snake_case, docstrings, gestion propre des entrées/collections (ex. histogrammes .get(), try/except, compréhensions ou classes selon le niveau)."
+            } else {
+                ""
+            }
+
             val systemInstruction = """
-                Tu crées un mini-projet pratique et réaliste en français pour un élève développeur.
+                Tu crées un mini-projet pratique et réaliste en français pour un élève développeur.$pythonProjectNotes
                 Réponds UNIQUEMENT en JSON valide :
                 {
                   "title": string,
@@ -417,7 +431,15 @@ class HybridAiTutorRepository(
                 responseBuilder.append("Voici la prochaine étape recommandée dans ton parcours : **${nextNotion.title}**.")
             }
             DecisionIntent.ANSWER_QUESTION -> {
-                if (notion != null) {
+                val wantsPython = isPythonContext(userPrompt, context)
+                if (wantsPython) {
+                    val kbAnswer = PythonKnowledgeBase.formatOfflineTutorExplanation(
+                        query = userPrompt,
+                        notionId = notion?.id,
+                        recentErrors = context.recentErrors
+                    )
+                    responseBuilder.append(kbAnswer)
+                } else if (notion != null) {
                     val theory = notion.sections.firstOrNull { it.type == NotionSectionType.THEORY }?.bodyMarkdown
                     val mistakes = notion.sections.firstOrNull { it.type == NotionSectionType.COMMON_MISTAKES }?.bulletPoints?.firstOrNull()
                     responseBuilder.append("Sur **${notion.title}** :\n")
@@ -456,7 +478,19 @@ class HybridAiTutorRepository(
         )
     }
 
-    private fun buildMentorSystemInstruction(context: AiSessionContext): String {
+    private fun isPythonContext(userPrompt: String, context: AiSessionContext): Boolean {
+        val p = userPrompt.lowercase()
+        val explicitOther = p.contains("html") || p.contains("css") || p.contains("flexbox") ||
+            p.contains("javascript") || p.contains("kotlin")
+        if (explicitOther) return false
+        return context.currentNotion?.language == ProgrammingLanguage.PYTHON ||
+            context.profile?.focusLanguageId == "python" ||
+            p.contains("python") || p.contains("def ") || p.contains("tuple") ||
+            p.contains("dict") || p.contains("regex") || p.contains("pandas") ||
+            p.contains("numpy") || p.contains("except") || p.contains("f-string")
+    }
+
+    private fun buildMentorSystemInstruction(userPrompt: String, context: AiSessionContext): String {
         val profile = context.profile
         val catalogSummary = CurriculumCatalog.allNotions.joinToString("\n") { n ->
             val level = ProgressionEngine.getMasteryLevel(n.id, context.masteryMap)
@@ -469,6 +503,16 @@ class HybridAiTutorRepository(
             val theory = n.sections.firstOrNull { it.type == NotionSectionType.THEORY }?.bodyMarkdown.orEmpty()
             "Notion active : ${n.id} — ${n.title}\nRésumé théorique : ${theory.take(500)}"
         } ?: "Aucune notion ouverte actuellement."
+
+        val pythonKnowledgeSection = if (isPythonContext(userPrompt, context)) {
+            "\n\n" + PythonKnowledgeBase.formatContextForGemini(
+                query = userPrompt,
+                notionId = context.currentNotion?.id,
+                recentErrors = context.recentErrors
+            )
+        } else {
+            ""
+        }
 
         return """
             Tu es Aether, un professeur personnel d'informatique exigeant, structuré et bienveillant. Tu réponds toujours en français clair et concis.
@@ -488,28 +532,43 @@ class HybridAiTutorRepository(
             $catalogSummary
 
             Erreurs récentes à surveiller :
-            $activeErrors
+            $activeErrors$pythonKnowledgeSection
         """.trimIndent()
     }
 
     private fun buildChatContents(userPrompt: String, recentMessages: List<ChatMessageRecord>): JSONArray {
-        val contents = JSONArray()
-        recentMessages.takeLast(6).forEach { msg ->
-            if (msg.text.isNotBlank()) {
-                contents.put(
-                    JSONObject().apply {
-                        put("role", if (msg.sender == ChatSender.USER) "user" else "model")
-                        put("parts", JSONArray().put(JSONObject().put("text", msg.text)))
-                    }
-                )
+        // Merge consecutive same-role messages so Gemini always receives cleanly alternating user/model turns
+        val mergedTurns = mutableListOf<Pair<String, StringBuilder>>()
+
+        fun appendTurn(role: String, text: String) {
+            val clean = text.trim()
+            if (clean.isEmpty()) return
+            if (mergedTurns.isEmpty() && role == "model") {
+                return
+            }
+            val last = mergedTurns.lastOrNull()
+            if (last != null && last.first == role) {
+                last.second.append("\n\n").append(clean)
+            } else {
+                mergedTurns.add(role to StringBuilder(clean))
             }
         }
-        contents.put(
-            JSONObject().apply {
-                put("role", "user")
-                put("parts", JSONArray().put(JSONObject().put("text", userPrompt)))
-            }
-        )
+
+        recentMessages.takeLast(6).forEach { msg ->
+            val role = if (msg.sender == ChatSender.USER) "user" else "model"
+            appendTurn(role, msg.text)
+        }
+        appendTurn("user", userPrompt)
+
+        val contents = JSONArray()
+        mergedTurns.forEach { (role, sb) ->
+            contents.put(
+                JSONObject().apply {
+                    put("role", role)
+                    put("parts", JSONArray().put(JSONObject().put("text", sb.toString())))
+                }
+            )
+        }
         return contents
     }
 

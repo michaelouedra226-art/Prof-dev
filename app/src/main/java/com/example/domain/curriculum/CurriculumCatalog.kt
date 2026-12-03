@@ -9,9 +9,9 @@ object CurriculumCatalog {
         Course(
             id = "python",
             title = "Python",
-            subtitle = "Fondamentaux → Structures de données",
+            subtitle = "Fondamentaux → POO, Fichiers & Données",
             language = ProgrammingLanguage.PYTHON,
-            difficultyRange = "Débutant à Intermédiaire",
+            difficultyRange = "Débutant à Avancé",
             orderIndex = 1
         ),
         Course(

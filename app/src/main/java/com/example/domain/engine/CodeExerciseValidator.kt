@@ -102,14 +102,27 @@ object CodeExerciseValidator {
         if (language == ProgrammingLanguage.PYTHON) {
             lines.forEachIndexed { index, raw ->
                 val line = raw.trim()
-                if ((line.startsWith("if ") || line.startsWith("elif ") || line == "else" ||
-                        line.startsWith("for ") || line.startsWith("while ") || line.startsWith("def ")) &&
-                    !line.endsWith(":")
-                ) {
+                if (line.startsWith("#")) return@forEachIndexed
+
+                val headerMissingColon = (
+                    line.startsWith("if ") ||
+                        line.startsWith("elif ") ||
+                        line == "else" ||
+                        line.startsWith("for ") ||
+                        line.startsWith("while ") ||
+                        line.startsWith("def ") ||
+                        line.startsWith("class ") ||
+                        line == "try" ||
+                        line.startsWith("except ") ||
+                        line == "except" ||
+                        line == "finally" ||
+                        line.startsWith("with ")
+                    ) && !line.endsWith(":") && !line.contains("#")
+                if (headerMissingColon) {
                     return CodeValidationResult(
                         isValid = false,
                         consoleOutput = "SyntaxError: expected ':' (ligne ${index + 1})",
-                        diagnosticMessage = "Ligne ${index + 1} : en Python, une ligne `if`, `elif`, `else`, `for`, `while` ou `def` doit toujours se terminer par `:`.",
+                        diagnosticMessage = "Ligne ${index + 1} : en Python, une ligne d'en-tête (`if`, `elif`, `else`, `for`, `while`, `def`, `class`, `try`, `except`, `with`) doit se terminer par `:`.",
                         detectedErrorType = "missing_colon",
                         highlightedLine = index + 1
                     )
@@ -120,6 +133,24 @@ object CodeExerciseValidator {
                         consoleOutput = "SyntaxError: '=' utilisé dans une condition (ligne ${index + 1})",
                         diagnosticMessage = "Ligne ${index + 1} : pour comparer dans un `if`, utilise `==` et non `=` (qui sert à assigner).",
                         detectedErrorType = "assignment_in_condition",
+                        highlightedLine = index + 1
+                    )
+                }
+                if (Regex("""^\w+\s*=\s*\w+\.(append|sort|reverse|extend)\s*\(""").containsMatchIn(line)) {
+                    return CodeValidationResult(
+                        isValid = false,
+                        consoleOutput = "Attention : la méthode modifie sur place et renvoie None (ligne ${index + 1})",
+                        diagnosticMessage = "Ligne ${index + 1} : `.append()`, `.sort()` et `.reverse()` modifient la liste sur place et renvoient `None`. Écris simplement `liste.sort()` ou utilise `sorted(liste)`.",
+                        detectedErrorType = "in_place_none_assignment",
+                        highlightedLine = index + 1
+                    )
+                }
+                if (Regex("""^def\s+\w+\s*\([^)]*=\s*(\[\]|\{\})[^)]*\)\s*:""").containsMatchIn(line)) {
+                    return CodeValidationResult(
+                        isValid = false,
+                        consoleOutput = "Piège Python : argument par défaut mutable (ligne ${index + 1})",
+                        diagnosticMessage = "Ligne ${index + 1} : évite une liste ou un dict vide comme valeur par défaut (`=[]`). Utilise `=None` puis initialise dans la fonction.",
+                        detectedErrorType = "mutable_default_argument",
                         highlightedLine = index + 1
                     )
                 }

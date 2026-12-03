@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.domain.curriculum.CurriculumCatalog
+import com.example.domain.curriculum.PythonKnowledgeBase
 import com.example.domain.engine.CodeExerciseValidator
 import com.example.domain.engine.DecisionEngine
 import com.example.domain.engine.DecisionIntent
@@ -146,5 +147,50 @@ class AetherEnginesTest {
         assertEquals("", com.example.data.local.ApiKeyCipher.maskApiKey("   "))
         assertEquals("••••••••", com.example.data.local.ApiKeyCipher.maskApiKey("short"))
         assertEquals("AIza••••••••7890", com.example.data.local.ApiKeyCipher.maskApiKey("AIzaSyDummyKey1234567890"))
+    }
+
+    @Test
+    fun pythonCurriculum_includesFullTextbookProgression() {
+        val pythonNotions = CurriculumCatalog.notionsForCourse("python")
+        assertTrue(pythonNotions.size >= 9)
+        assertTrue(pythonNotions.any { it.id == "python.strings" })
+        assertTrue(pythonNotions.any { it.id == "python.files_exceptions" })
+        assertTrue(pythonNotions.any { it.id == "python.oop" })
+        assertTrue(pythonNotions.any { it.id == "python.data_tools" })
+    }
+
+    @Test
+    fun codeExerciseValidator_detectsPythonTextbookPitfalls() {
+        val sortAssign = CodeExerciseValidator.runFreeCode(
+            code = "notes = [3, 1, 2]\nnotes = notes.sort()\nprint(notes)",
+            language = ProgrammingLanguage.PYTHON
+        )
+        assertFalse(sortAssign.isValid)
+        assertEquals("in_place_none_assignment", sortAssign.detectedErrorType)
+
+        val mutableDefault = CodeExerciseValidator.runFreeCode(
+            code = "def ajouter(x, items=[]):\n    items.append(x)\n    return items",
+            language = ProgrammingLanguage.PYTHON
+        )
+        assertFalse(mutableDefault.isValid)
+        assertEquals("mutable_default_argument", mutableDefault.detectedErrorType)
+    }
+
+    @Test
+    fun pythonKnowledgeBase_retrievesTargetedTextbookEntriesAndFormatsPrompt() {
+        val oopMatches = PythonKnowledgeBase.retrieveForPrompt("Je ne comprends pas super() et __init__")
+        assertEquals("py_kb_oop_inheritance", oopMatches.first().id)
+
+        val regexMatches = PythonKnowledgeBase.retrieveForPrompt("Comment extraire avec re.findall et json.loads ?")
+        assertEquals("py_kb_regex_json_sql", regexMatches.first().id)
+
+        val injectedPrompt = PythonKnowledgeBase.formatContextForGemini(
+            query = "Quelle différence entre sort() et sorted() ?",
+            notionId = "python.lists"
+        )
+        assertTrue(injectedPrompt.contains("Think Python"))
+        assertTrue(injectedPrompt.contains("Python for Everybody"))
+        assertTrue(injectedPrompt.contains("OpenStax"))
+        assertTrue(injectedPrompt.contains("sorted"))
     }
 }

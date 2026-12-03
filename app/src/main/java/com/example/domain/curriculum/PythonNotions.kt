@@ -667,7 +667,525 @@ object PythonNotions {
                 NotionSection(
                     type = NotionSectionType.REVISION,
                     headline = "Révision",
-                    bodyMarkdown = "Tu as complété le socle Python ! Tu peux maintenant lancer un projet guidé Python."
+                    bodyMarkdown = "Solide base en collections ! Passe maintenant aux chaînes, fichiers et à la POO Python."
+                )
+            )
+        ),
+        Notion(
+            id = "python.strings",
+            courseId = "python",
+            title = "Chaînes, découpage et f-strings",
+            description = "Exploiter l'immuabilité des str, le slicing [debut:fin:pas] et le formatage f-string.",
+            prerequisites = listOf("python.lists"),
+            estimatedMinutes = 16,
+            orderIndex = 6,
+            difficultyLabel = "Intermédiaire",
+            language = ProgrammingLanguage.PYTHON,
+            sections = listOf(
+                NotionSection(
+                    type = NotionSectionType.INTRODUCTION,
+                    headline = "Manipuler du texte proprement",
+                    bodyMarkdown = "Les journaux, e-mails, fichiers CSV et réponses d'API arrivent sous forme de texte. Python offre des outils concis pour nettoyer, découper et formater des chaînes.",
+                    simplifiedMarkdown = "Une `str` est une suite de caractères en lecture seule : on peut la découper avec `[debut:fin]` et la formater avec `f\"...\"`."
+                ),
+                NotionSection(
+                    type = NotionSectionType.THEORY,
+                    headline = "Immuabilité, slicing et formatage",
+                    bodyMarkdown = "Une chaîne (`str`) est **immuable** : `.strip()`, `.lower()` ou `.replace()` renvoient une nouvelle chaîne sans modifier l'originale.\n\n• Découpage `s[debut:fin:pas]` (borne `fin` exclue) ; `s[::-1]` inverse le texte.\n• f-strings avancées : `f\"{prix:.2f} €\"` (2 décimales), `f\"{n:02d}\"` (zéro initial).",
+                    simplifiedMarkdown = "Retiens : `s[0:3]` prend les indices 0, 1, 2. Et `f\"{note:.1f}\"` formate un nombre avec 1 décimale.",
+                    diagram = DiagramSpec(
+                        title = "Anatomie d'un slice s[debut:fin]",
+                        mermaidCode = "graph LR\n  A[P:0] --> B[y:1] --> C[t:2] --> D[h:3] --> E[o:4] --> F[n:5]",
+                        nodes = listOf(
+                            DiagramNode("s1", "s[0:2] -> 'Py'", "Début inclus (0), fin exclue (2)"),
+                            DiagramNode("s2", "s[-1] -> 'n'", "Index négatif depuis la fin", isHighlighted = true),
+                            DiagramNode("s3", "s[::-1] -> 'nohtyP'", "Pas négatif = inversion")
+                        ),
+                        altDescription = "Diagramme illustrant les indices positifs et négatifs dans le découpage d'une chaîne Python."
+                    )
+                ),
+                NotionSection(
+                    type = NotionSectionType.EXAMPLES,
+                    headline = "Nettoyage et extraction",
+                    bodyMarkdown = "Enchaîne `.strip()` et `.split()` pour extraire des données textuelles propres.",
+                    examples = listOf(
+                        CodeExample(
+                            title = "Extraction d'un domaine e-mail",
+                            explanation = "Utilisation de `.strip()` puis `.find()` et slicing (Python for Everybody).",
+                            language = ProgrammingLanguage.PYTHON,
+                            code = "ligne = \"  amina@python.org  \".strip()\narobase = ligne.find(\"@\")\ndomaine = ligne[arobase + 1:]\nprint(domaine)",
+                            expectedOutput = "python.org"
+                        ),
+                        CodeExample(
+                            title = "Formatage f-string",
+                            explanation = "Arrondi propre à 2 décimales avec `:.2f` (OpenStax).",
+                            language = ProgrammingLanguage.PYTHON,
+                            code = "prix = 19.5\nprint(f\"Montant : {prix:.2f} €\")",
+                            expectedOutput = "Montant : 19.50 €"
+                        )
+                    )
+                ),
+                NotionSection(
+                    type = NotionSectionType.DEMONSTRATION,
+                    headline = "Séparer puis joindre",
+                    bodyMarkdown = "`.split()` découpe en liste ; `\", \".join(liste)` reconstruit une chaîne propre.",
+                    examples = listOf(
+                        CodeExample(
+                            title = "Reconstruire une liste de mots",
+                            explanation = "Transformation d'une phrase en mots puis assemblage.",
+                            language = ProgrammingLanguage.PYTHON,
+                            code = "mots = \"Python est clair\".split()\nprint(\"-\".join(mots))",
+                            expectedOutput = "Python-est-clair"
+                        )
+                    )
+                ),
+                NotionSection(
+                    type = NotionSectionType.EXERCISE,
+                    headline = "Exercice pratique",
+                    bodyMarkdown = "Nettoie et découpe une chaîne.",
+                    exercise = ExerciseSpec(
+                        id = "ex_py_str_1",
+                        title = "Normalisation d'un code",
+                        statement = "À partir de `brut = \"  python  \"`, stocke la version nettoyée et en majuscules dans `propre` via `.strip().upper()`, puis affiche `propre`.",
+                        language = ProgrammingLanguage.PYTHON,
+                        starterCode = "brut = \"  python  \"\n# Nettoie et mets en majuscules\n",
+                        hints = listOf(
+                            "Appelle `propre = brut.strip().upper()`.",
+                            "N'oublie pas `print(propre)` à la fin."
+                        ),
+                        solutionCode = "brut = \"  python  \"\npropre = brut.strip().upper()\nprint(propre)",
+                        requiredPatterns = listOf(".strip()", ".upper()", "propre", "print("),
+                        expectedConsoleSnippet = "PYTHON"
+                    )
+                ),
+                NotionSection(
+                    type = NotionSectionType.QUIZ,
+                    headline = "Vérification",
+                    bodyMarkdown = "Teste ta maîtrise du slicing.",
+                    quiz = listOf(
+                        QuizQuestionSpec(
+                            id = "q_py_str_1",
+                            type = QuizType.CODE_PREDICTION,
+                            prompt = "Qu'affiche `mot = \"Python\"; print(mot[1:4])` ?",
+                            options = listOf("\"Pyt\"", "\"yth\"", "\"ytho\"", "\"tho\""),
+                            correctIndex = 1,
+                            explanationFr = "L'indice 1 ('y') est inclus et l'indice 4 ('o') est exclu : on obtient `\"yth\"`."
+                        )
+                    )
+                ),
+                NotionSection(
+                    type = NotionSectionType.COMMON_MISTAKES,
+                    headline = "Erreurs fréquentes",
+                    bodyMarkdown = "Pièges liés à l'immuabilité des `str`.",
+                    bulletPoints = listOf(
+                        "Tenter `mot[0] = \"J\"` provoque `TypeError` car une chaîne est immuable.",
+                        "Appeler `texte.strip()` sans stocker le retour (`texte = texte.strip()`)."
+                    )
+                ),
+                NotionSection(
+                    type = NotionSectionType.BEST_PRACTICES,
+                    headline = "Bonnes pratiques",
+                    bodyMarkdown = "Lisibilité textuelle.",
+                    bulletPoints = listOf(
+                        "Privilégie les f-strings (`f\"{nom} : {score:.2f}\"`) aux concaténations `+` + `str(...)`.",
+                        "Utilise `.join()` plutôt qu'une boucle de concaténation `s += mot`."
+                    )
+                ),
+                NotionSection(
+                    type = NotionSectionType.SUMMARY,
+                    headline = "Résumé",
+                    bodyMarkdown = "Les `str` sont immuables : on extrait avec `[debut:fin]`, on nettoie avec `.strip()`/`.split()` et on formate avec `f\"...\"`."
+                ),
+                NotionSection(
+                    type = NotionSectionType.REVISION,
+                    headline = "Révision",
+                    bodyMarkdown = "Prêt pour les tuples, fichiers et la gestion robuste d'erreurs."
+                )
+            )
+        ),
+        Notion(
+            id = "python.files_exceptions",
+            courseId = "python",
+            title = "Fichiers, tuples et exceptions",
+            description = "Lire des fichiers avec with open(), déballer des tuples et sécuriser avec try/except.",
+            prerequisites = listOf("python.strings"),
+            estimatedMinutes = 20,
+            orderIndex = 7,
+            difficultyLabel = "Intermédiaire",
+            language = ProgrammingLanguage.PYTHON,
+            sections = listOf(
+                NotionSection(
+                    type = NotionSectionType.INTRODUCTION,
+                    headline = "Rendre tes programmes robustes",
+                    bodyMarkdown = "Dans le monde réel, un fichier peut manquer ou un utilisateur peut saisir du texte au lieu d'un nombre. `try/except` et `with open(...)` protègent ton programme contre les plantages brutaux.",
+                    simplifiedMarkdown = "Les tuples groupent des valeurs fixes ; `with open` ferme automatiquement tes fichiers ; `try/except` rattrape les erreurs prévues."
+                ),
+                NotionSection(
+                    type = NotionSectionType.THEORY,
+                    headline = "Tuples, Context Managers et Exceptions",
+                    bodyMarkdown = "• **Tuple** `(x, y)` : séquence immuable, idéale pour le déballage (`a, b = b, a`) et `enumerate()` / `zip()`.\n• **Fichier** : `with open(\"data.txt\", encoding=\"utf-8\") as f:` garantit la fermeture.\n• **Exceptions** : `try:` entoure le code risqué, `except ValueError:` capture l'erreur ciblée, `raise ValueError(...)` signale une donnée invalide.",
+                    diagram = DiagramSpec(
+                        title = "Flux try / except sécurisé",
+                        mermaidCode = "graph TD\n  A[Bloc try] -->|Succès| B[Continuer]\n  A -->|ValueError| C[Bloc except]",
+                        nodes = listOf(
+                            DiagramNode("e1", "try:", "Tentative risquée", isHighlighted = true),
+                            DiagramNode("e2", "except ValueError:", "Rattrapage ciblé"),
+                            DiagramNode("e3", "finally / with:", "Libération garantie")
+                        ),
+                        altDescription = "Diagramme d'exécution d'un bloc try/except avec fermeture sécurisée."
+                    )
+                ),
+                NotionSection(
+                    type = NotionSectionType.EXAMPLES,
+                    headline = "Exemples tirés des manuels",
+                    bodyMarkdown = "Conversion protégée et parcours avec `enumerate`.",
+                    examples = listOf(
+                        CodeExample(
+                            title = "Validation d'entrée avec try/except",
+                            explanation = "Motif défensif de Python for Everybody.",
+                            language = ProgrammingLanguage.PYTHON,
+                            code = "saisie = \"abc\"\ntry:\n    nombre = int(saisie)\n    print(nombre * 2)\nexcept ValueError:\n    print(\"Entrée numérique attendue\")",
+                            expectedOutput = "Entrée numérique attendue"
+                        ),
+                        CodeExample(
+                            title = "Déballage avec enumerate",
+                            explanation = "Obtenir rang et élément proprement (Think Python Ch. 12).",
+                            language = ProgrammingLanguage.PYTHON,
+                            code = "for idx, lettre in enumerate([\"a\", \"b\"]):\n    print(idx, lettre)",
+                            expectedOutput = "0 a\n1 b"
+                        )
+                    )
+                ),
+                NotionSection(
+                    type = NotionSectionType.DEMONSTRATION,
+                    headline = "Motif gardien sur ligne lue",
+                    bodyMarkdown = "Toujours vérifier qu'une ligne découpée n'est pas vide avant d'accéder à `mots[0]`.",
+                    examples = listOf(
+                        CodeExample(
+                            title = "Court-circuit protecteur",
+                            explanation = "Si la ligne est vide, `len(mots) > 0` est `False` et `mots[0]` n'est pas évalué.",
+                            language = ProgrammingLanguage.PYTHON,
+                            code = "mots = \"\".split()\nif len(mots) > 0 and mots[0] == \"From\":\n    print(mots[1])\nelse:\n    print(\"Ligne ignorée\")",
+                            expectedOutput = "Ligne ignorée"
+                        )
+                    )
+                ),
+                NotionSection(
+                    type = NotionSectionType.EXERCISE,
+                    headline = "Exercice guidé",
+                    bodyMarkdown = "Protège une conversion entière avec `try/except ValueError`.",
+                    exercise = ExerciseSpec(
+                        id = "ex_py_exc_1",
+                        title = "Convertisseur sécurisé",
+                        statement = "Écris un bloc `try / except ValueError` pour convertir `texte = \"42\"` avec `int(texte)` et afficher le résultat, ou `\"Erreur\"` dans le `except`.",
+                        language = ProgrammingLanguage.PYTHON,
+                        starterCode = "texte = \"42\"\n# Protège int(texte) avec try / except ValueError\n",
+                        hints = listOf(
+                            "Commence par `try:` puis indente `valeur = int(texte)` et `print(valeur)`.",
+                            "Ajoute `except ValueError:` suivi de `print(\"Erreur\")`."
+                        ),
+                        solutionCode = "texte = \"42\"\ntry:\n    valeur = int(texte)\n    print(valeur)\nexcept ValueError:\n    print(\"Erreur\")",
+                        requiredPatterns = listOf("try:", "except", "int(", "print("),
+                        expectedConsoleSnippet = "42"
+                    )
+                ),
+                NotionSection(
+                    type = NotionSectionType.QUIZ,
+                    headline = "Vérification",
+                    bodyMarkdown = "Comprendre tuples et exceptions.",
+                    quiz = listOf(
+                        QuizQuestionSpec(
+                            id = "q_py_exc_1",
+                            type = QuizType.SINGLE_CHOICE,
+                            prompt = "Quelle syntaxe crée un tuple contenant un seul entier `5` ?",
+                            options = listOf("(5)", "[5]", "(5,)", "{5}"),
+                            correctIndex = 2,
+                            explanationFr = "En Python, c'est la virgule qui fait le tuple : `(5,)` est un tuple, alors que `(5)` vaut simplement l'entier `5`."
+                        )
+                    )
+                ),
+                NotionSection(
+                    type = NotionSectionType.COMMON_MISTAKES,
+                    headline = "Erreurs fréquentes",
+                    bodyMarkdown = "Pièges classiques en gestion d'erreurs.",
+                    bulletPoints = listOf(
+                        "Écrire `except:` nu (attrape aussi `KeyboardInterrupt` ou masque des bugs de code).",
+                        "Oublier `encoding=\"utf-8\"` lors de l'ouverture d'un fichier contenant des accents."
+                    )
+                ),
+                NotionSection(
+                    type = NotionSectionType.BEST_PRACTICES,
+                    headline = "Bonnes pratiques",
+                    bodyMarkdown = "Code propre et sûr.",
+                    bulletPoints = listOf(
+                        "Utilise toujours `with open(...) as f:` au lieu de `open()` + `close()` manuel.",
+                        "Cible l'exception la plus précise possible (`ValueError`, `KeyError`, `FileNotFoundError`)."
+                    )
+                ),
+                NotionSection(
+                    type = NotionSectionType.SUMMARY,
+                    headline = "Résumé",
+                    bodyMarkdown = "Les tuples permettent le déballage sûr (`enumerate`, `zip`), `with open` sécurise les fichiers et `try/except` gère les erreurs attendues."
+                ),
+                NotionSection(
+                    type = NotionSectionType.REVISION,
+                    headline = "Révision",
+                    bodyMarkdown = "Cap sur l'extraction Regex, JSON et Data Science, ou explore la POO juste en parallèle !"
+                )
+            )
+        ),
+        Notion(
+            id = "python.oop",
+            courseId = "python",
+            title = "Programmation orientée objet",
+            description = "Concevoir des classes avec __init__, __str__, méthodes, self et héritage super().",
+            prerequisites = listOf("python.functions", "python.lists"),
+            estimatedMinutes = 22,
+            orderIndex = 8,
+            difficultyLabel = "Avancé",
+            language = ProgrammingLanguage.PYTHON,
+            sections = listOf(
+                NotionSection(
+                    type = NotionSectionType.INTRODUCTION,
+                    headline = "Modéliser des concepts métier",
+                    bodyMarkdown = "Quand un programme grandit, regrouper données (attributs) et comportements (méthodes) au sein d'une `class` rend le code modulaire, lisible et réutilisable.",
+                    simplifiedMarkdown = "Une classe est le plan d'une maison ; chaque objet créé avec `MaClasse(...)` est une maison construite sur ce plan."
+                ),
+                NotionSection(
+                    type = NotionSectionType.THEORY,
+                    headline = "class, __init__, self et héritage",
+                    bodyMarkdown = "• `def __init__(self, ...):` initialise les attributs de chaque instance via `self`.\n• `def __str__(self):` définit la représentation affichée par `print(objet)`.\n• **Héritage** : `class Enfant(Parent):` réutilise et spécialise `Parent`, en appelant `super().__init__(...)`.",
+                    diagram = DiagramSpec(
+                        title = "Classe -> Instance -> Méthodes",
+                        mermaidCode = "graph TD\n  C[Classe Compte] -->|instanciation| I[objet c1]\n  I --> A[self.solde = 100]\n  I --> M[deposer(50)]",
+                        nodes = listOf(
+                            DiagramNode("o1", "class Compte", "Modèle abstrait"),
+                            DiagramNode("o2", "__init__(self)", "Initialise l'état", isHighlighted = true),
+                            DiagramNode("o3", "super()", "Appelle le parent")
+                        ),
+                        altDescription = "Diagramme montrant l'instanciation d'une classe via __init__ et l'accès aux attributs via self."
+                    )
+                ),
+                NotionSection(
+                    type = NotionSectionType.EXAMPLES,
+                    headline = "Classe claire avec __init__ et __str__",
+                    bodyMarkdown = "Exemple inspiré d'OpenStax et Think Python Ch. 15-17.",
+                    examples = listOf(
+                        CodeExample(
+                            title = "Classe Tache",
+                            explanation = "Encapsule titre et état d'avancement avec méthode dédiée.",
+                            language = ProgrammingLanguage.PYTHON,
+                            code = "class Tache:\n    def __init__(self, titre):\n        self.titre = titre\n        self.terminee = False\n\n    def valider(self):\n        self.terminee = True\n\nt = Tache(\"Lire Think Python\")\nt.valider()\nprint(t.terminee)",
+                            expectedOutput = "True"
+                        )
+                    )
+                ),
+                NotionSection(
+                    type = NotionSectionType.DEMONSTRATION,
+                    headline = "Héritage avec super()",
+                    bodyMarkdown = "Une sous-classe hérite des méthodes du parent et ajoute ses propres attributs.",
+                    examples = listOf(
+                        CodeExample(
+                            title = "CompteEpargne héritant de Compte",
+                            explanation = "`super().__init__` délègue l'initialisation commune.",
+                            language = ProgrammingLanguage.PYTHON,
+                            code = "class Compte:\n    def __init__(self, solde):\n        self.solde = solde\n\nclass CompteEpargne(Compte):\n    def __init__(self, solde, taux):\n        super().__init__(solde)\n        self.taux = taux\n\nc = CompteEpargne(1000, 0.03)\nprint(c.solde, c.taux)",
+                            expectedOutput = "1000 0.03"
+                        )
+                    )
+                ),
+                NotionSection(
+                    type = NotionSectionType.EXERCISE,
+                    headline = "Exercice pratique",
+                    bodyMarkdown = "Définis une classe simple avec `__init__` et une méthode.",
+                    exercise = ExerciseSpec(
+                        id = "ex_py_oop_1",
+                        title = "Classe Compteur",
+                        statement = "Crée une classe `Compteur` avec `__init__(self)` initialisant `self.valeur = 0`, une méthode `incrementer(self)` qui ajoute 1 à `self.valeur`, puis instancie `c = Compteur()`, appelle `c.incrementer()` et affiche `c.valeur`.",
+                        language = ProgrammingLanguage.PYTHON,
+                        starterCode = "class Compteur:\n    def __init__(self):\n        self.valeur = 0\n\n    # Ajoute incrementer(self)\n",
+                        hints = listOf(
+                            "Dans `def incrementer(self):`, écris `self.valeur += 1`.",
+                            "En dehors de la classe : `c = Compteur()`, `c.incrementer()`, `print(c.valeur)`."
+                        ),
+                        solutionCode = "class Compteur:\n    def __init__(self):\n        self.valeur = 0\n\n    def incrementer(self):\n        self.valeur += 1\n\nc = Compteur()\nc.incrementer()\nprint(c.valeur)",
+                        requiredPatterns = listOf("class Compteur:", "def __init__(self", "def incrementer(self", "self.valeur", "print("),
+                        expectedConsoleSnippet = "1"
+                    )
+                ),
+                NotionSection(
+                    type = NotionSectionType.QUIZ,
+                    headline = "Vérification",
+                    bodyMarkdown = "Rôle de `self` en Python.",
+                    quiz = listOf(
+                        QuizQuestionSpec(
+                            id = "q_py_oop_1",
+                            type = QuizType.SINGLE_CHOICE,
+                            prompt = "Que représente le paramètre `self` dans une méthode Python ?",
+                            options = listOf("La classe parente", "L'instance courante sur laquelle la méthode est appelée", "Un mot-clé obligatoire pour toutes les fonctions", "Une variable globale"),
+                            correctIndex = 1,
+                            explanationFr = "`self` reçoit automatiquement la référence à l'objet précis (`c`) qui appelle la méthode (`c.incrementer()`)."
+                        )
+                    )
+                ),
+                NotionSection(
+                    type = NotionSectionType.COMMON_MISTAKES,
+                    headline = "Erreurs fréquentes",
+                    bodyMarkdown = "À surveiller en POO.",
+                    bulletPoints = listOf(
+                        "Oublier `self` dans la signature d'une méthode (`TypeError: takes 0 positional arguments but 1 was given`).",
+                        "Déclarer une liste mutable directement sur la classe (`items = []`) au lieu de `self.items = []` dans `__init__`."
+                    )
+                ),
+                NotionSection(
+                    type = NotionSectionType.BEST_PRACTICES,
+                    headline = "Bonnes pratiques",
+                    bodyMarkdown = "Design objet propre.",
+                    bulletPoints = listOf(
+                        "Nomme tes classes en `PascalCase` (`CompteBancaire`) et les méthodes en `snake_case`.",
+                        "Préfère la composition ou des classes Mixin ciblées à des héritages multiples profonds."
+                    )
+                ),
+                NotionSection(
+                    type = NotionSectionType.SUMMARY,
+                    headline = "Résumé",
+                    bodyMarkdown = "Les classes encapsulent état (`__init__`) et comportement (`self`), tout en permettant la réutilisation via `super()`."
+                ),
+                NotionSection(
+                    type = NotionSectionType.REVISION,
+                    headline = "Révision",
+                    bodyMarkdown = "Tu sais maintenant structurer un vrai programme orienté objet en Python."
+                )
+            )
+        ),
+        Notion(
+            id = "python.data_tools",
+            courseId = "python",
+            title = "Compréhensions, Regex et JSON",
+            description = "Écrire du Python idiomatique : compréhensions, expressions régulières re et données JSON.",
+            prerequisites = listOf("python.files_exceptions"),
+            estimatedMinutes = 20,
+            orderIndex = 9,
+            difficultyLabel = "Avancé",
+            language = ProgrammingLanguage.PYTHON,
+            sections = listOf(
+                NotionSection(
+                    type = NotionSectionType.INTRODUCTION,
+                    headline = "Passer au Python expressif et connecté",
+                    bodyMarkdown = "Pour traiter des données réelles (API web, journaux, jeux de données Data Science), Python combine les compréhensions concises, le module `re` et `json`.",
+                    simplifiedMarkdown = "Transforme des listes en une ligne, extrais des motifs avec `re` et lis du JSON comme un dictionnaire Python."
+                ),
+                NotionSection(
+                    type = NotionSectionType.THEORY,
+                    headline = "Compréhensions, raw strings r'...' et json",
+                    bodyMarkdown = "• **Compréhension** : `[x * 2 for x in nums if x > 0]` crée une liste filtrée et transformée.\n• **Regex (`re`)** : `re.findall(r\"\\d+\", texte)` extrait toutes les séquences de chiffres (toujours utiliser `r\"...\"`).\n• **JSON** : `json.loads(chaine)` transforme une réponse JSON en `dict`/`list` Python.",
+                    diagram = DiagramSpec(
+                        title = "Pipeline de traitement de données",
+                        mermaidCode = "graph LR\n  A[Texte brut / JSON] --> B[json.loads / re.findall]\n  B --> C[Compréhension filtrée]\n  C --> D[Résultat propre]",
+                        nodes = listOf(
+                            DiagramNode("p1", "JSON / Texte", "Entrée brute"),
+                            DiagramNode("p2", "re / json.loads", "Extraction structurée", isHighlighted = true),
+                            DiagramNode("p3", "[expr for x if ...]", "Filtrage Pythonique")
+                        ),
+                        altDescription = "Pipeline de transformation : texte ou JSON vers dictionnaire puis compréhension filtrée."
+                    )
+                ),
+                NotionSection(
+                    type = NotionSectionType.EXAMPLES,
+                    headline = "Compréhension et décodage JSON",
+                    bodyMarkdown = "Des motifs utilisés quotidiennement en développement Python et Data.",
+                    examples = listOf(
+                        CodeExample(
+                            title = "Compréhension avec filtre",
+                            explanation = "Garde uniquement les scores >= 10 et les double (Think Python Ch. 19).",
+                            language = ProgrammingLanguage.PYTHON,
+                            code = "notes = [8, 12, 16]\nvalides = [n for n in notes if n >= 10]\nprint(valides)",
+                            expectedOutput = "[12, 16]"
+                        ),
+                        CodeExample(
+                            title = "Extraction avec re.findall",
+                            explanation = "Raw string `r\"\\d+\"` pour trouver tous les nombres (PY4E Ch. 11).",
+                            language = ProgrammingLanguage.PYTHON,
+                            code = "import re\nextrait = re.findall(r\"\\d+\", \"Port 8080 et code 200\")\nprint(extrait)",
+                            expectedOutput = "['8080', '200']"
+                        )
+                    )
+                ),
+                NotionSection(
+                    type = NotionSectionType.DEMONSTRATION,
+                    headline = "Parser du JSON proprement",
+                    bodyMarkdown = "`json.loads()` convertit instantanément un texte JSON en dictionnaire exploitable.",
+                    examples = listOf(
+                        CodeExample(
+                            title = "Lecture d'un profil JSON",
+                            explanation = "Accès sécurisé avec `.get()` après `json.loads()`.",
+                            language = ProgrammingLanguage.PYTHON,
+                            code = "import json\npayload = '{\"user\": \"Nora\", \"niveau\": 4}'\ndata = json.loads(payload)\nprint(data.get(\"user\"))",
+                            expectedOutput = "Nora"
+                        )
+                    )
+                ),
+                NotionSection(
+                    type = NotionSectionType.EXERCISE,
+                    headline = "Exercice pratique",
+                    bodyMarkdown = "Écris une compréhension de liste filtrée.",
+                    exercise = ExerciseSpec(
+                        id = "ex_py_data_1",
+                        title = "Filtrer les entiers pairs",
+                        statement = "À partir de `nombres = [1, 2, 3, 4, 5, 6]`, construis `pairs` par compréhension de liste contenant les nombres pairs (`n % 2 == 0`), puis affiche `pairs`.",
+                        language = ProgrammingLanguage.PYTHON,
+                        starterCode = "nombres = [1, 2, 3, 4, 5, 6]\n# Écris ta compréhension de liste ci-dessous\n",
+                        hints = listOf(
+                            "Forme générale : `[n for n in nombres if condition]`.",
+                            "La condition de parité est `n % 2 == 0`."
+                        ),
+                        solutionCode = "nombres = [1, 2, 3, 4, 5, 6]\npairs = [n for n in nombres if n % 2 == 0]\nprint(pairs)",
+                        requiredPatterns = listOf("[", "for ", " in ", "if ", "% 2", "print("),
+                        expectedConsoleSnippet = "[2, 4, 6]"
+                    )
+                ),
+                NotionSection(
+                    type = NotionSectionType.QUIZ,
+                    headline = "Vérification",
+                    bodyMarkdown = "Regex et compréhensions.",
+                    quiz = listOf(
+                        QuizQuestionSpec(
+                            id = "q_py_data_1",
+                            type = QuizType.SINGLE_CHOICE,
+                            prompt = "Pourquoi préfixe-t-on une regex Python par `r` comme dans `r\"\\d+\"` ?",
+                            options = listOf("Pour accélérer la compilation C", "Pour créer une raw string où \\ n'est pas interprété comme échappement Python", "Pour activer la recherche insensible à la casse", "Pour rendre le motif optionnel"),
+                            correctIndex = 1,
+                            explanationFr = "Une raw string (`r'...'`) transmet littéralement `\\d` au moteur `re` sans que Python n'essaie d'interpréter `\\` avant."
+                        )
+                    )
+                ),
+                NotionSection(
+                    type = NotionSectionType.COMMON_MISTAKES,
+                    headline = "Erreurs fréquentes",
+                    bodyMarkdown = "Pièges courants sur les données et regex.",
+                    bulletPoints = listOf(
+                        "Écrire une compréhension imbriquée illisible sur 3 niveaux (préfère une boucle claire).",
+                        "Oublier le quantifieur non-gourmand `+?` lors de l'extraction entre balises (`r\"<.+?>\"`)."
+                    )
+                ),
+                NotionSection(
+                    type = NotionSectionType.BEST_PRACTICES,
+                    headline = "Bonnes pratiques",
+                    bodyMarkdown = "Clarté et maintenabilité.",
+                    bulletPoints = listOf(
+                        "Combine `json.loads(...)` avec `.get()` pour tolérer les champs optionnels d'API.",
+                        "Pour des données tabulaires volumineuses, passe ensuite à NumPy (`ndarray`) et Pandas (`DataFrame`)."
+                    )
+                ),
+                NotionSection(
+                    type = NotionSectionType.SUMMARY,
+                    headline = "Résumé",
+                    bodyMarkdown = "Compréhensions, `re` (raw strings) et `json` complètent l'arsenal Python pour automatiser et analyser des données réelles."
+                ),
+                NotionSection(
+                    type = NotionSectionType.REVISION,
+                    headline = "Révision",
+                    bodyMarkdown = "Félicitations ! Tu maîtrises tout le parcours Python de base jusqu'aux outils de données."
                 )
             )
         )

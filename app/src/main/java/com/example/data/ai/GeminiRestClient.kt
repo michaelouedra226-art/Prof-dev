@@ -3,6 +3,9 @@ package com.example.data.ai
 import com.example.domain.model.NotionSectionType
 import com.example.domain.model.ProgrammingLanguage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -67,20 +70,17 @@ class GeminiRestClient(
         }
     }
 
-    suspend fun streamChatWithTools(
+    fun streamChatWithTools(
         apiKey: String,
         modelId: String,
         systemInstruction: String,
-        initialContents: JSONArray,
-        onStatus: suspend (String) -> Unit,
-        onTextDelta: suspend (String) -> Unit,
-        onToolCall: suspend (AgentToolCall) -> Unit
-    ): String = withContext(Dispatchers.IO) {
+        initialContents: JSONArray
+    ): Flow<AiTurnEvent> = flow {
         val cleanKey = sanitizeApiKey(apiKey)
         val cleanModel = sanitizeModelId(modelId)
         val contents = JSONArray(initialContents.toString())
 
-        onStatus("Connexion à Gemini ($cleanModel)...")
+        emit(AiTurnEvent.ToolStatus("Connexion à Gemini ($cleanModel)..."))
         val accumulatedText = StringBuilder()
 
         // Up to 2 rounds so if the model invokes tools, we feed functionResponse back for final text.
@@ -131,7 +131,7 @@ class GeminiRestClient(
                                 accumulatedText = accumulatedText,
                                 roundToolCalls = roundToolCalls,
                                 modelRawParts = modelRawParts,
-                                onTextDelta = onTextDelta
+                                onTextDelta = { updated -> emit(AiTurnEvent.StreamingDelta(updated)) }
                             )
                         }
                     }
@@ -141,7 +141,7 @@ class GeminiRestClient(
                             accumulatedText = accumulatedText,
                             roundToolCalls = roundToolCalls,
                             modelRawParts = modelRawParts,
-                            onTextDelta = onTextDelta
+                            onTextDelta = { updated -> emit(AiTurnEvent.StreamingDelta(updated)) }
                         )
                     }
                 }
@@ -155,8 +155,8 @@ class GeminiRestClient(
             for ((fnName, fnArgs) in roundToolCalls) {
                 val mapped = mapFunctionCall(fnName, fnArgs)
                 if (mapped != null) {
-                    onStatus("Action outil : $fnName…")
-                    onToolCall(mapped)
+                    emit(AiTurnEvent.ToolStatus("Action outil : $fnName…"))
+                    emit(AiTurnEvent.ToolDispatched(mapped))
                     functionResponses.put(
                         JSONObject().put(
                             "functionResponse",
@@ -193,19 +193,26 @@ class GeminiRestClient(
             })
         }
 
-        if (accumulatedText.isEmpty()) {
+        val finalText = if (accumulatedText.isEmpty()) {
             "Action pédagogique effectuée."
         } else {
             accumulatedText.toString().trim()
         }
-    }
+        emit(
+            AiTurnEvent.Completed(
+                finalText = finalText,
+                renderPayloadJson = null,
+                isPlaceholderNotice = false
+            )
+        )
+    }.flowOn(Dispatchers.IO)
 
-    private suspend fun processSseJson(
+    private suspend inline fun processSseJson(
         rawJson: String,
         accumulatedText: StringBuilder,
         roundToolCalls: MutableList<Pair<String, JSONObject>>,
         modelRawParts: JSONArray,
-        onTextDelta: suspend (String) -> Unit
+        onTextDelta: (String) -> Unit
     ) {
         if (rawJson == "[DONE]") return
         val parsed = parseStreamChunk(rawJson)

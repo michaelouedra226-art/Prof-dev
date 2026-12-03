@@ -327,7 +327,7 @@ class TutorViewModel @JvmOverloads constructor(
                 ephemeral.update {
                     it.copy(
                         activeNotionId = notionId,
-                        smartUiState = SmartUiState(),
+                        smartUiState = if (it.activeNotionId == notionId) it.smartUiState else SmartUiState(),
                         bannerMessage = null
                     )
                 }
@@ -581,14 +581,16 @@ class TutorViewModel @JvmOverloads constructor(
         if (trimmed.isEmpty()) return
 
         val snapshotState = uiState.value
-        val activeNotion = snapshotState.activeNotionId?.let { CurriculumCatalog.getNotion(it) }
+        val activeNotion = (snapshotState.activeNotionId ?: snapshotState.preferences.lastActiveNotionId)
+            ?.let { CurriculumCatalog.getNotion(it) }
+            ?: snapshotState.recommendedNotion
 
         viewModelScope.launch {
             repository.appendChatMessage(
                 ChatMessageRecord(
                     sender = ChatSender.USER,
                     text = trimmed,
-                    notionContextId = activeNotion?.id
+                    notionContextId = activeNotion.id
                 )
             )
             try {
@@ -623,7 +625,7 @@ class TutorViewModel @JvmOverloads constructor(
                                 ChatMessageRecord(
                                     sender = ChatSender.MENTOR,
                                     text = event.finalText,
-                                    notionContextId = activeNotion?.id,
+                                    notionContextId = activeNotion.id,
                                     renderPayloadJson = event.renderPayloadJson,
                                     isPlaceholderNotice = event.isPlaceholderNotice
                                 )
@@ -670,7 +672,10 @@ class TutorViewModel @JvmOverloads constructor(
                 }
             }
             is AgentToolCall.SmartUiSimplify -> {
-                ephemeral.value.activeNotionId?.let { triggerSmartUiSimplify(it) }
+                val targetId = ephemeral.value.activeNotionId ?: uiState.value.preferences.lastActiveNotionId
+                if (targetId != null) {
+                    triggerSmartUiSimplify(targetId)
+                }
             }
             is AgentToolCall.InjectDiagram -> {
                 ephemeral.update {
