@@ -39,7 +39,7 @@ import com.example.domain.model.Notion
 import com.example.domain.model.ProgrammingLanguage
 import com.example.ui.components.AetherButton
 import com.example.ui.components.AetherButtonVariant
-import com.example.ui.components.FirebaseAiNoticeBanner
+import com.example.ui.components.AiApiKeyNoticeBanner
 import com.example.ui.components.MasteryBadge
 import com.example.ui.theme.LocalAetherColors
 import com.example.ui.viewmodel.TutorUiState
@@ -50,7 +50,8 @@ fun HomeScreen(
     state: TutorUiState,
     onOpenNotion: (String) -> Unit,
     onOpenChat: () -> Unit,
-    onOpenCodeLab: (ProgrammingLanguage) -> Unit
+    onOpenCodeLab: (ProgrammingLanguage) -> Unit,
+    onOpenApiSettings: () -> Unit = {}
 ) {
     val extended = LocalAetherColors.current
     val name = state.profile?.displayName?.ifBlank { "Apprenant" } ?: "Apprenant"
@@ -84,7 +85,7 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             if (!state.isCloudAiConnected) {
-                item { FirebaseAiNoticeBanner() }
+                item { AiApiKeyNoticeBanner(onOpenSettings = onOpenApiSettings) }
             }
 
             item {

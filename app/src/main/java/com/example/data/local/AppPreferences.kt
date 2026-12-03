@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.map
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "aether_prefs")
 
+const val DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+
 data class AppPreferencesState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val fontScaleMultiplier: Float = 1.0f,
@@ -26,8 +28,13 @@ data class AppPreferencesState(
     val lastActiveSectionIndex: Int = 0,
     val streakDays: Int = 0,
     val lastStudyEpochDay: Long = 0L,
-    val totalMinutesStudied: Int = 0
-)
+    val totalMinutesStudied: Int = 0,
+    val geminiApiKey: String = "",
+    val geminiModelId: String = DEFAULT_GEMINI_MODEL
+) {
+    val hasGeminiApiKey: Boolean get() = geminiApiKey.isNotBlank()
+    val maskedApiKey: String get() = ApiKeyCipher.maskApiKey(geminiApiKey)
+}
 
 class AppPreferences(private val context: Context) {
     private object Keys {
@@ -41,10 +48,13 @@ class AppPreferences(private val context: Context) {
         val STREAK_DAYS = intPreferencesKey("streak_days")
         val LAST_STUDY_DAY = longPreferencesKey("last_study_day")
         val TOTAL_MINUTES = intPreferencesKey("total_minutes")
+        val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key_enc")
+        val GEMINI_MODEL_ID = stringPreferencesKey("gemini_model_id")
     }
 
     val state: Flow<AppPreferencesState> = context.dataStore.data.map { prefs ->
         val themeStr = prefs[Keys.THEME_MODE] ?: ThemeMode.SYSTEM.name
+        val storedKey = prefs[Keys.GEMINI_API_KEY].orEmpty()
         AppPreferencesState(
             themeMode = ThemeMode.entries.firstOrNull { it.name == themeStr } ?: ThemeMode.SYSTEM,
             fontScaleMultiplier = prefs[Keys.FONT_SCALE] ?: 1.0f,
@@ -55,7 +65,9 @@ class AppPreferences(private val context: Context) {
             lastActiveSectionIndex = prefs[Keys.LAST_SECTION_IDX] ?: 0,
             streakDays = prefs[Keys.STREAK_DAYS] ?: 0,
             lastStudyEpochDay = prefs[Keys.LAST_STUDY_DAY] ?: 0L,
-            totalMinutesStudied = prefs[Keys.TOTAL_MINUTES] ?: 0
+            totalMinutesStudied = prefs[Keys.TOTAL_MINUTES] ?: 0,
+            geminiApiKey = ApiKeyCipher.decrypt(storedKey),
+            geminiModelId = prefs[Keys.GEMINI_MODEL_ID]?.takeIf { it.isNotBlank() } ?: DEFAULT_GEMINI_MODEL
         )
     }
 
@@ -77,6 +89,26 @@ class AppPreferences(private val context: Context) {
 
     suspend fun setAiProactivityHigh(high: Boolean) {
         context.dataStore.edit { it[Keys.AI_PROACTIVITY] = high }
+    }
+
+    suspend fun setGeminiApiKey(rawKey: String) {
+        val trimmed = rawKey.trim()
+        context.dataStore.edit { prefs ->
+            if (trimmed.isEmpty()) {
+                prefs.remove(Keys.GEMINI_API_KEY)
+            } else {
+                prefs[Keys.GEMINI_API_KEY] = ApiKeyCipher.encrypt(trimmed)
+            }
+        }
+    }
+
+    suspend fun clearGeminiApiKey() {
+        context.dataStore.edit { it.remove(Keys.GEMINI_API_KEY) }
+    }
+
+    suspend fun setGeminiModelId(modelId: String) {
+        val trimmed = modelId.trim().ifEmpty { DEFAULT_GEMINI_MODEL }
+        context.dataStore.edit { it[Keys.GEMINI_MODEL_ID] = trimmed }
     }
 
     suspend fun saveLastPosition(notionId: String, sectionIndex: Int) {

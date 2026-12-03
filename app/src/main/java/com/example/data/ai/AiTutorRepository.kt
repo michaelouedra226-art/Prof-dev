@@ -1,11 +1,13 @@
 package com.example.data.ai
 
+import com.example.data.local.DEFAULT_GEMINI_MODEL
 import com.example.domain.curriculum.CurriculumCatalog
 import com.example.domain.engine.CodeExerciseValidator
 import com.example.domain.engine.DecisionEngine
 import com.example.domain.engine.DecisionIntent
 import com.example.domain.engine.ProgressionEngine
 import com.example.domain.model.ChatMessageRecord
+import com.example.domain.model.ChatSender
 import com.example.domain.model.ErrorPatternRecord
 import com.example.domain.model.ExerciseSpec
 import com.example.domain.model.MasteryLevel
@@ -19,13 +21,17 @@ import com.example.domain.model.UserProjectRecord
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import org.json.JSONArray
+import org.json.JSONObject
 
 data class AiSessionContext(
     val profile: UserLearningProfile?,
     val currentNotion: Notion?,
     val masteryMap: Map<String, NotionMasteryRecord>,
     val recentErrors: List<ErrorPatternRecord>,
-    val recentMessages: List<ChatMessageRecord>
+    val recentMessages: List<ChatMessageRecord>,
+    val apiKey: String = "",
+    val modelId: String = DEFAULT_GEMINI_MODEL
 )
 
 sealed interface AgentToolCall {
@@ -63,37 +69,288 @@ data class AiCodeReviewResult(
 )
 
 /**
- * Single AI boundary for the entire application (AI Operating System).
- * When Firebase AI Logic is enabled, a FirebaseAiLogicRepository implementation
- * swaps in behind this interface without touching ViewModels or UI.
+ * Single AI boundary for the entire application.
+ * Routes dynamically to live Gemini REST API when the user provides their API key in Settings,
+ * or to the deterministic local pedagogical engine when no API key is configured.
  */
 interface AiTutorRepository {
-    val isCloudAiConnected: Boolean
-
     fun streamMentorTurn(userPrompt: String, context: AiSessionContext): Flow<AiTurnEvent>
 
     suspend fun reviewCode(
         code: String,
         language: ProgrammingLanguage,
         notionId: String?,
-        exercise: ExerciseSpec?
+        exercise: ExerciseSpec?,
+        apiKey: String = "",
+        modelId: String = DEFAULT_GEMINI_MODEL
     ): AiCodeReviewResult
 
     suspend fun proposeGuidedProject(
         profile: UserLearningProfile?,
-        masteryMap: Map<String, NotionMasteryRecord>
+        masteryMap: Map<String, NotionMasteryRecord>,
+        apiKey: String = "",
+        modelId: String = DEFAULT_GEMINI_MODEL
     ): UserProjectRecord
+
+    suspend fun testApiKey(apiKey: String, modelId: String): ApiKeyTestResult
 }
 
-/**
- * Placeholder implementation used when Firebase setup is declined.
- * Returns clearly labeled sample mentor responses derived from validated local
- * curriculum & DecisionEngine, while never using direct REST keys or fake user data.
- */
-class FirebaseRequiredPlaceholderAiRepository : AiTutorRepository {
-    override val isCloudAiConnected: Boolean = false
+class HybridAiTutorRepository(
+    private val geminiClient: GeminiRestClient = GeminiRestClient()
+) : AiTutorRepository {
+
+    override suspend fun testApiKey(apiKey: String, modelId: String): ApiKeyTestResult {
+        return geminiClient.validateApiKey(apiKey, modelId)
+    }
 
     override fun streamMentorTurn(userPrompt: String, context: AiSessionContext): Flow<AiTurnEvent> = flow {
+        val cleanKey = context.apiKey.trim()
+        if (cleanKey.isNotEmpty()) {
+            val systemInstruction = buildMentorSystemInstruction(context)
+            val contents = buildChatContents(userPrompt, context.recentMessages)
+            val finalText = geminiClient.streamChatWithTools(
+                apiKey = cleanKey,
+                modelId = context.modelId,
+                systemInstruction = systemInstruction,
+                initialContents = contents,
+                onStatus = { status -> emit(AiTurnEvent.ToolStatus(status)) },
+                onTextDelta = { delta -> emit(AiTurnEvent.StreamingDelta(delta)) },
+                onToolCall = { tool -> emit(AiTurnEvent.ToolDispatched(tool)) }
+            )
+            emit(
+                AiTurnEvent.Completed(
+                    finalText = finalText,
+                    renderPayloadJson = null,
+                    isPlaceholderNotice = false
+                )
+            )
+            return@flow
+        }
+
+        // Deterministic local fallback when no user API key has been configured yet
+        streamLocalFallbackTurn(userPrompt, context).collect { emit(it) }
+    }
+
+    override suspend fun reviewCode(
+        code: String,
+        language: ProgrammingLanguage,
+        notionId: String?,
+        exercise: ExerciseSpec?,
+        apiKey: String,
+        modelId: String
+    ): AiCodeReviewResult {
+        val localResult = if (exercise != null) {
+            CodeExerciseValidator.validateExercise(code, exercise)
+        } else {
+            CodeExerciseValidator.runFreeCode(code, language)
+        }
+
+        val cleanKey = apiKey.trim()
+        if (cleanKey.isEmpty()) {
+            val explanation = if (localResult.isValid) {
+                "[Mode local sans clé API]\n${localResult.diagnosticMessage}\n\nBon réflexe : vérifie toujours les cas limites et garde des noms explicites."
+            } else {
+                "[Mode local sans clé API]\n${localResult.diagnosticMessage}"
+            }
+            return AiCodeReviewResult(
+                isValid = localResult.isValid,
+                consoleOutput = localResult.consoleOutput,
+                explanationText = explanation,
+                suggestedFixCode = if (!localResult.isValid) exercise?.solutionCode else null,
+                detectedErrorType = localResult.detectedErrorType,
+                highlightedLine = localResult.highlightedLine,
+                isPlaceholderNotice = true
+            )
+        }
+
+        val systemInstruction = """
+            Tu es un mentor de programmation bienveillant et exigeant en français.
+            Analyse le code soumis par l'apprenant. Ne donne pas toute la solution d'emblée si une piste suffit, sauf si le code est déjà juste.
+            Réponds UNIQUEMENT en JSON valide avec les champs :
+            {
+              "is_valid": boolean,
+              "explanation_fr": string,
+              "error_type": string or null,
+              "highlighted_line": number or null
+            }
+        """.trimIndent()
+
+        val prompt = buildString {
+            appendLine("Langage : ${language.displayName}")
+            if (exercise != null) {
+                appendLine("Exercice : ${exercise.title}")
+                appendLine("Consigne : ${exercise.statement}")
+            }
+            appendLine("Résultat du validateur statique local : isValid=${localResult.isValid}, diagnostic=${localResult.diagnosticMessage}")
+            appendLine("Code de l'apprenant :")
+            appendLine("```")
+            appendLine(code)
+            appendLine("```")
+        }
+
+        val aiResponse = geminiClient.generateStructuredJson(cleanKey, modelId, systemInstruction, prompt)
+        return aiResponse.fold(
+            onSuccess = { json ->
+                val aiValid = if (exercise != null) {
+                    localResult.isValid && json.optBoolean("is_valid", localResult.isValid)
+                } else {
+                    json.optBoolean("is_valid", localResult.isValid)
+                }
+                val explanation = json.optString("explanation_fr").ifBlank { localResult.diagnosticMessage }
+                val line = if (json.has("highlighted_line") && !json.isNull("highlighted_line")) {
+                    json.optInt("highlighted_line").takeIf { it > 0 }
+                } else {
+                    localResult.highlightedLine
+                }
+                val errType = json.optString("error_type").takeIf { it.isNotBlank() && it != "null" }
+                    ?: localResult.detectedErrorType
+
+                AiCodeReviewResult(
+                    isValid = aiValid,
+                    consoleOutput = localResult.consoleOutput,
+                    explanationText = explanation,
+                    suggestedFixCode = if (!aiValid) exercise?.solutionCode else null,
+                    detectedErrorType = errType,
+                    highlightedLine = line,
+                    isPlaceholderNotice = false
+                )
+            },
+            onFailure = { err ->
+                AiCodeReviewResult(
+                    isValid = localResult.isValid,
+                    consoleOutput = localResult.consoleOutput,
+                    explanationText = "${localResult.diagnosticMessage}\n\n[Revue Gemini indisponible : ${err.localizedMessage ?: "erreur réseau"}]",
+                    suggestedFixCode = if (!localResult.isValid) exercise?.solutionCode else null,
+                    detectedErrorType = localResult.detectedErrorType,
+                    highlightedLine = localResult.highlightedLine,
+                    isPlaceholderNotice = false
+                )
+            }
+        )
+    }
+
+    override suspend fun proposeGuidedProject(
+        profile: UserLearningProfile?,
+        masteryMap: Map<String, NotionMasteryRecord>,
+        apiKey: String,
+        modelId: String
+    ): UserProjectRecord {
+        val cleanKey = apiKey.trim()
+        val focusCourseId = profile?.focusLanguageId?.takeIf { it.isNotBlank() } ?: "python"
+        val course = CurriculumCatalog.getCourse(focusCourseId) ?: CurriculumCatalog.courses.first()
+
+        if (cleanKey.isNotEmpty()) {
+            val masteredTitles = CurriculumCatalog.allNotions
+                .filter { ProgressionEngine.getMasteryLevel(it.id, masteryMap).allowsProgression() }
+                .joinToString(", ") { it.title }
+                .ifBlank { "Aucune notion encore validée (niveau débutant)" }
+
+            val systemInstruction = """
+                Tu crées un mini-projet pratique et réaliste en français pour un élève développeur.
+                Réponds UNIQUEMENT en JSON valide :
+                {
+                  "title": string,
+                  "description": string,
+                  "starter_code": string,
+                  "checklist_items": [string, string, string],
+                  "mentor_notes": string
+                }
+            """.trimIndent()
+
+            val prompt = """
+                Langage cible : ${course.language.displayName} (${course.language.slug})
+                Élève : ${profile?.displayName ?: "Apprenant"}, niveau ${profile?.evaluatedLevel ?: "Débutant"}, objectif : ${profile?.primaryGoal ?: "Progresser"}
+                Notions déjà maîtrisées : $masteredTitles
+                Propose un mini-projet adapté à son niveau exact avec 3 étapes de checklist claires et un code de départ propre.
+            """.trimIndent()
+
+            val json = geminiClient.generateStructuredJson(cleanKey, modelId, systemInstruction, prompt)
+                .getOrThrow()
+
+            val checklistArray = json.optJSONArray("checklist_items") ?: JSONArray()
+            val checklist = buildList {
+                for (i in 0 until checklistArray.length()) {
+                    val item = checklistArray.optString(i).trim()
+                    if (item.isNotEmpty()) add(item)
+                }
+            }.ifEmpty {
+                listOf("Lire la structure de départ", "Compléter la logique demandée", "Tester et relire le code")
+            }
+
+            return UserProjectRecord(
+                title = json.optString("title").ifBlank { "Mini-projet ${course.language.displayName}" },
+                description = json.optString("description").ifBlank { "Projet personnalisé généré par ton mentor." },
+                language = course.language,
+                code = json.optString("starter_code"),
+                checklistItems = checklist,
+                completedChecklistIndices = emptySet(),
+                status = ProjectStatus.NOT_STARTED,
+                aiReviewNotes = json.optString("mentor_notes").ifBlank { "Projet personnalisé créé selon ta progression." }
+            )
+        }
+
+        // Local curriculum fallback when no API key is set
+        return when (course.language) {
+            ProgrammingLanguage.HTML_CSS -> UserProjectRecord(
+                title = "Carte de visite interactive",
+                description = "Construis une carte de profil sémantique HTML5 + Flexbox avec bouton d'action et espacements maîtrisés.",
+                language = ProgrammingLanguage.HTML_CSS,
+                code = "<main style='font-family:sans-serif;padding:20px;border-radius:16px;background:#FFF0E6;'>\n  <h1>Mon Profil</h1>\n  <p>Développeur en progression.</p>\n</main>",
+                checklistItems = listOf(
+                    "Structurer avec <main>, <h1> et <p>",
+                    "Ajouter du padding et des coins arrondis",
+                    "Vérifier l'aperçu HTML en direct"
+                ),
+                completedChecklistIndices = emptySet(),
+                status = ProjectStatus.NOT_STARTED,
+                aiReviewNotes = "Projet hors-ligne basé sur le parcours HTML & CSS. Ajoute ta clé API Gemini dans Profil pour des projets sur mesure."
+            )
+            ProgrammingLanguage.JAVASCRIPT -> UserProjectRecord(
+                title = "Calculateur de budget ES6",
+                description = "Utilise const, les fonctions fléchées et template literals pour calculer un reste à vivre.",
+                language = ProgrammingLanguage.JAVASCRIPT,
+                code = "const revenu = 1800;\nconst charges = 950;\nconst disponible = (r, c) => r - c;\nconsole.log(`Reste : \${disponible(revenu, charges)} €`);",
+                checklistItems = listOf(
+                    "Déclarer les montants avec const",
+                    "Écrire une fonction fléchée de calcul",
+                    "Afficher le résultat formaté dans la console"
+                ),
+                completedChecklistIndices = emptySet(),
+                status = ProjectStatus.NOT_STARTED,
+                aiReviewNotes = "Projet hors-ligne basé sur le parcours JavaScript."
+            )
+            ProgrammingLanguage.KOTLIN -> UserProjectRecord(
+                title = "Modèle de tâche Null-Safe",
+                description = "Crée une data class Kotlin et protège les champs optionnels avec ?:.",
+                language = ProgrammingLanguage.KOTLIN,
+                code = "val titre: String = \"Apprendre Kotlin\"\nval note: String? = null\nprintln(note ?: \"Sans note\")",
+                checklistItems = listOf(
+                    "Utiliser val pour les propriétés immuables",
+                    "Gérer un champ nullable avec ?:",
+                    "Tester l'affichage dans la console"
+                ),
+                completedChecklistIndices = emptySet(),
+                status = ProjectStatus.NOT_STARTED,
+                aiReviewNotes = "Projet hors-ligne basé sur le parcours Kotlin."
+            )
+            ProgrammingLanguage.PYTHON -> UserProjectRecord(
+                title = "Gestionnaire de progression Python",
+                description = "Combine variables, conditions et fonctions pour évaluer une série d'exercices.",
+                language = ProgrammingLanguage.PYTHON,
+                code = "score = 16\ndef evaluer(note):\n    if note >= 14:\n        return \"Maîtrisé\"\n    return \"À consolider\"\n\nprint(evaluer(score))",
+                checklistItems = listOf(
+                    "Déclarer une variable de score",
+                    "Créer une fonction avec return",
+                    "Gérer le branchement conditionnel if"
+                ),
+                completedChecklistIndices = emptySet(),
+                status = ProjectStatus.NOT_STARTED,
+                aiReviewNotes = "Projet hors-ligne basé sur le parcours Python."
+            )
+        }
+    }
+
+    private fun streamLocalFallbackTurn(userPrompt: String, context: AiSessionContext): Flow<AiTurnEvent> = flow {
         val notion = context.currentNotion
         val mastery = notion?.let { ProgressionEngine.getMasteryLevel(it.id, context.masteryMap) } ?: MasteryLevel.UNSEEN
         val plan = DecisionEngine.decideForMessage(
@@ -104,11 +361,11 @@ class FirebaseRequiredPlaceholderAiRepository : AiTutorRepository {
             profile = context.profile
         )
 
-        emit(AiTurnEvent.ToolStatus("Analyse du contexte pédagogique..."))
-        delay(120)
+        emit(AiTurnEvent.ToolStatus("Analyse locale du contexte pédagogique..."))
+        delay(100)
 
         val responseBuilder = StringBuilder()
-        responseBuilder.append("[Réponse d'exemple — IA Gemini inactive sans Firebase]\n\n")
+        responseBuilder.append("[Mode local — ajoute ta clé API Gemini dans Profil pour l'IA en direct]\n\n")
         responseBuilder.append(plan.mentorIntroMessage).append("\n\n")
 
         var renderJson: String? = null
@@ -125,17 +382,17 @@ class FirebaseRequiredPlaceholderAiRepository : AiTutorRepository {
                     if (diagram != null) {
                         emit(AiTurnEvent.ToolDispatched(AgentToolCall.InjectDiagram(notion.id)))
                         renderJson = buildDiagramPayloadJson(diagram.title, diagram.altDescription)
-                        responseBuilder.append("J'ai également ajouté un schéma visuel (« ${diagram.title} ») pour clarifier la mécanique.")
+                        responseBuilder.append("J'ai également mis en avant le schéma visuel (« ${diagram.title} »).")
                     }
                 } else {
                     val recommended = ProgressionEngine.recommendNextNotion(context.profile, context.masteryMap)
-                    responseBuilder.append("Je te propose de reprendre sur la notion **${recommended.title}** avec une approche progressive.")
+                    responseBuilder.append("Je te propose de reprendre sur la notion **${recommended.title}** étape par étape.")
                 }
             }
             DecisionIntent.OPEN_QUIZ_CHECK -> {
                 if (notion != null) {
                     emit(AiTurnEvent.ToolDispatched(AgentToolCall.ShowQuiz(notion.id)))
-                    responseBuilder.append("J'ouvre la section Quiz de **${notion.title}** pour valider ta compréhension avant de débloquer la suite.")
+                    responseBuilder.append("J'ouvre la section Quiz de **${notion.title}** pour valider ta compréhension.")
                 }
             }
             DecisionIntent.OPEN_CODE_PRACTICE, DecisionIntent.SLOW_DOWN_AND_SUPPORT, DecisionIntent.ACCELERATE_WITH_CHALLENGE -> {
@@ -179,7 +436,6 @@ class FirebaseRequiredPlaceholderAiRepository : AiTutorRepository {
         }
 
         val fullText = responseBuilder.toString()
-        // Progressive reveal for smooth streaming UI feedback
         val words = fullText.split(" ")
         val acc = StringBuilder()
         for (i in words.indices) {
@@ -187,7 +443,7 @@ class FirebaseRequiredPlaceholderAiRepository : AiTutorRepository {
             acc.append(words[i])
             if (i % 6 == 0 || i == words.lastIndex) {
                 emit(AiTurnEvent.StreamingDelta(acc.toString()))
-                delay(24)
+                delay(20)
             }
         }
 
@@ -200,100 +456,61 @@ class FirebaseRequiredPlaceholderAiRepository : AiTutorRepository {
         )
     }
 
-    override suspend fun reviewCode(
-        code: String,
-        language: ProgrammingLanguage,
-        notionId: String?,
-        exercise: ExerciseSpec?
-    ): AiCodeReviewResult {
-        val result = if (exercise != null) {
-            CodeExerciseValidator.validateExercise(code, exercise)
-        } else {
-            CodeExerciseValidator.runFreeCode(code, language)
+    private fun buildMentorSystemInstruction(context: AiSessionContext): String {
+        val profile = context.profile
+        val catalogSummary = CurriculumCatalog.allNotions.joinToString("\n") { n ->
+            val level = ProgressionEngine.getMasteryLevel(n.id, context.masteryMap)
+            "- ${n.id} (${n.title}, ${n.language.displayName}) : ${level.labelFr}"
         }
+        val activeErrors = context.recentErrors.filter { !it.resolved }
+            .joinToString("\n") { "- ${it.notionId} (${it.frequency}x) : ${it.description}" }
+            .ifBlank { "Aucun blocage actif." }
+        val activeNotionText = context.currentNotion?.let { n ->
+            val theory = n.sections.firstOrNull { it.type == NotionSectionType.THEORY }?.bodyMarkdown.orEmpty()
+            "Notion active : ${n.id} — ${n.title}\nRésumé théorique : ${theory.take(500)}"
+        } ?: "Aucune notion ouverte actuellement."
 
-        val prefix = "[Analyse locale d'exemple — IA Gemini inactive sans Firebase]\n"
-        val explanation = if (result.isValid) {
-            "$prefix${result.diagnosticMessage}\n\nBon réflexe : vérifie toujours les cas limites et garde des noms explicites."
-        } else {
-            "$prefix${result.diagnosticMessage}"
-        }
+        return """
+            Tu es Aether, un professeur personnel d'informatique exigeant, structuré et bienveillant. Tu réponds toujours en français clair et concis.
+            Pédagogie stricte : enseigne étape par étape, vérifie la compréhension avec un quiz ou un exercice, ne passe jamais à la notion suivante si les prérequis ne sont pas au moins au niveau Compétent.
+            Lorsque c'est pertinent (ouvrir une notion, lancer un exercice dans l'éditeur, simplifier une section, afficher un quiz ou un aperçu HTML), utilise les outils déclarés (Function Calling).
 
-        return AiCodeReviewResult(
-            isValid = result.isValid,
-            consoleOutput = result.consoleOutput,
-            explanationText = explanation,
-            suggestedFixCode = if (!result.isValid) exercise?.solutionCode else null,
-            detectedErrorType = result.detectedErrorType,
-            highlightedLine = result.highlightedLine,
-            isPlaceholderNotice = true
-        )
+            Profil de l'élève :
+            - Prénom : ${profile?.displayName ?: "Apprenant"}
+            - Niveau : ${profile?.evaluatedLevel ?: "Débutant"}
+            - Style préféré : ${profile?.learningStyle?.labelFr ?: "Mixte"}
+            - Rythme : ${profile?.preferredPace?.labelFr ?: "Moyen"}
+            - Objectif : ${profile?.primaryGoal ?: "Apprendre à programmer"}
+
+            $activeNotionText
+
+            Progression du programme officiel :
+            $catalogSummary
+
+            Erreurs récentes à surveiller :
+            $activeErrors
+        """.trimIndent()
     }
 
-    override suspend fun proposeGuidedProject(
-        profile: UserLearningProfile?,
-        masteryMap: Map<String, NotionMasteryRecord>
-    ): UserProjectRecord {
-        val focusCourseId = profile?.focusLanguageId?.takeIf { it.isNotBlank() } ?: "python"
-        val course = CurriculumCatalog.getCourse(focusCourseId) ?: CurriculumCatalog.courses.first()
-        return when (course.language) {
-            ProgrammingLanguage.HTML_CSS -> UserProjectRecord(
-                title = "Carte de visite interactive",
-                description = "Construis une carte de profil sémantique HTML5 + Flexbox avec bouton d'action et espacements maîtrisés.",
-                language = ProgrammingLanguage.HTML_CSS,
-                code = "<main style='font-family:sans-serif;padding:20px;border-radius:16px;background:#FFF0E6;'>\n  <h1>Mon Profil</h1>\n  <p>Développeur en progression.</p>\n</main>",
-                checklistItems = listOf(
-                    "Structurer avec <main>, <h1> et <p>",
-                    "Ajouter du padding et des coins arrondis",
-                    "Vérifier l'aperçu HTML en direct"
-                ),
-                completedChecklistIndices = emptySet(),
-                status = ProjectStatus.NOT_STARTED,
-                aiReviewNotes = "Projet proposé selon ton parcours HTML & CSS (aperçu local actif ; revue Gemini avancée requiert Firebase)."
-            )
-            ProgrammingLanguage.JAVASCRIPT -> UserProjectRecord(
-                title = "Calculateur de budget ES6",
-                description = "Utilise const, les fonctions fléchées et template literals pour calculer un reste à vivre.",
-                language = ProgrammingLanguage.JAVASCRIPT,
-                code = "const revenu = 1800;\nconst charges = 950;\nconst disponible = (r, c) => r - c;\nconsole.log(`Reste : \${disponible(revenu, charges)} €`);",
-                checklistItems = listOf(
-                    "Déclarer les montants avec const",
-                    "Écrire une fonction fléchée de calcul",
-                    "Afficher le résultat formaté dans la console"
-                ),
-                completedChecklistIndices = emptySet(),
-                status = ProjectStatus.NOT_STARTED,
-                aiReviewNotes = "Projet proposé selon ton parcours JavaScript."
-            )
-            ProgrammingLanguage.KOTLIN -> UserProjectRecord(
-                title = "Modèle de tâche Null-Safe",
-                description = "Crée une data class Kotlin et protège les champs optionnels avec ?:.",
-                language = ProgrammingLanguage.KOTLIN,
-                code = "val titre: String = \"Apprendre Kotlin\"\nval note: String? = null\nprintln(note ?: \"Sans note\")",
-                checklistItems = listOf(
-                    "Utiliser val pour les propriétés immuables",
-                    "Gérer un champ nullable avec ?:",
-                    "Tester l'affichage dans la console"
-                ),
-                completedChecklistIndices = emptySet(),
-                status = ProjectStatus.NOT_STARTED,
-                aiReviewNotes = "Projet proposé selon ton parcours Kotlin."
-            )
-            ProgrammingLanguage.PYTHON -> UserProjectRecord(
-                title = "Gestionnaire de progression Python",
-                description = "Combine variables, conditions et fonctions pour évaluer une série d'exercices.",
-                language = ProgrammingLanguage.PYTHON,
-                code = "score = 16\ndef evaluer(note):\n    if note >= 14:\n        return \"Maîtrisé\"\n    return \"À consolider\"\n\nprint(evaluer(score))",
-                checklistItems = listOf(
-                    "Déclarer une variable de score",
-                    "Créer une fonction avec return",
-                    "Gérer le branchement conditionnel if"
-                ),
-                completedChecklistIndices = emptySet(),
-                status = ProjectStatus.NOT_STARTED,
-                aiReviewNotes = "Projet proposé selon ton parcours Python."
-            )
+    private fun buildChatContents(userPrompt: String, recentMessages: List<ChatMessageRecord>): JSONArray {
+        val contents = JSONArray()
+        recentMessages.takeLast(6).forEach { msg ->
+            if (msg.text.isNotBlank()) {
+                contents.put(
+                    JSONObject().apply {
+                        put("role", if (msg.sender == ChatSender.USER) "user" else "model")
+                        put("parts", JSONArray().put(JSONObject().put("text", msg.text)))
+                    }
+                )
+            }
         }
+        contents.put(
+            JSONObject().apply {
+                put("role", "user")
+                put("parts", JSONArray().put(JSONObject().put("text", userPrompt)))
+            }
+        )
+        return contents
     }
 
     private fun buildDiagramPayloadJson(title: String, description: String): String {

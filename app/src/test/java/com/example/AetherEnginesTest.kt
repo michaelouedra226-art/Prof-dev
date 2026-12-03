@@ -140,4 +140,11 @@ class AetherEnginesTest {
         assertEquals(DecisionIntent.SLOW_DOWN_AND_SUPPORT, plan.intent)
         assertTrue(plan.shouldOpenEditor)
     }
+
+    @Test
+    fun apiKeyCipher_masksShortAndLongKeysSafely() {
+        assertEquals("", com.example.data.local.ApiKeyCipher.maskApiKey("   "))
+        assertEquals("••••••••", com.example.data.local.ApiKeyCipher.maskApiKey("short"))
+        assertEquals("AIza••••••••7890", com.example.data.local.ApiKeyCipher.maskApiKey("AIzaSyDummyKey1234567890"))
+    }
 }

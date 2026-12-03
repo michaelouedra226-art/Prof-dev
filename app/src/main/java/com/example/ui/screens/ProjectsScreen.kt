@@ -32,8 +32,8 @@ import com.example.domain.model.ProgrammingLanguage
 import com.example.domain.model.UserProjectRecord
 import com.example.ui.components.AetherButton
 import com.example.ui.components.AetherButtonVariant
+import com.example.ui.components.AiApiKeyNoticeBanner
 import com.example.ui.components.EmptyStateView
-import com.example.ui.components.FirebaseAiNoticeBanner
 import com.example.ui.components.InteractiveCodeEditorCard
 import com.example.ui.render.SandboxedHtmlPreviewCard
 import com.example.ui.theme.LocalAetherColors
@@ -47,7 +47,8 @@ fun ProjectsScreen(
     onToggleChecklist: (UserProjectRecord, Int) -> Unit,
     onReviewProject: (UserProjectRecord) -> Unit,
     onDeleteProject: (Long) -> Unit,
-    onOpenInCodeLab: (ProgrammingLanguage, String, String) -> Unit
+    onOpenInCodeLab: (ProgrammingLanguage, String, String) -> Unit,
+    onOpenApiSettings: () -> Unit = {}
 ) {
     val extended = LocalAetherColors.current
 
@@ -64,7 +65,7 @@ fun ProjectsScreen(
                 verticalArrangement = Arrangement.Center
             ) {
                 if (!state.isCloudAiConnected) {
-                    FirebaseAiNoticeBanner()
+                    AiApiKeyNoticeBanner(onOpenSettings = onOpenApiSettings)
                     Spacer(modifier = Modifier.height(16.dp))
                 }
                 EmptyStateView(
@@ -84,7 +85,7 @@ fun ProjectsScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 if (!state.isCloudAiConnected) {
-                    item { FirebaseAiNoticeBanner() }
+                    item { AiApiKeyNoticeBanner(onOpenSettings = onOpenApiSettings) }
                 }
 
                 item {
@@ -109,7 +110,8 @@ fun ProjectsScreen(
                             label = "Nouveau",
                             onClick = onProposeProject,
                             variant = AetherButtonVariant.SECONDARY,
-                            icon = Icons.Outlined.AutoAwesome
+                            icon = Icons.Outlined.AutoAwesome,
+                            loading = state.isProjectGenerating
                         )
                     }
                 }

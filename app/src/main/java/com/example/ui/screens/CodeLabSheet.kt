@@ -33,7 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.domain.model.ProgrammingLanguage
-import com.example.ui.components.FirebaseAiNoticeBanner
+import com.example.ui.components.AiApiKeyNoticeBanner
 import com.example.ui.components.InteractiveCodeEditorCard
 import com.example.ui.render.SandboxedHtmlPreviewCard
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -46,6 +46,7 @@ fun CodeLabScreen(
     codeLab: CodeLabState,
     isCloudAiConnected: Boolean,
     onClose: () -> Unit,
+    onOpenApiSettings: () -> Unit = {},
     onCodeChange: (String) -> Unit,
     onLanguageChange: (ProgrammingLanguage) -> Unit,
     onRun: () -> Unit,
@@ -85,7 +86,7 @@ fun CodeLabScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 if (!isCloudAiConnected) {
-                    FirebaseAiNoticeBanner()
+                    AiApiKeyNoticeBanner(onOpenSettings = onOpenApiSettings)
                 }
 
                 if (codeLab.instructions.isNotBlank()) {

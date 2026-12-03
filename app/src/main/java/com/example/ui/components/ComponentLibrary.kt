@@ -262,7 +262,8 @@ fun MasteryBadge(
 private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
 @Composable
-fun FirebaseAiNoticeBanner(
+fun AiApiKeyNoticeBanner(
+    onOpenSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val extended = LocalAetherColors.current
@@ -274,20 +275,34 @@ fun FirebaseAiNoticeBanner(
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Icon(
-                imageVector = Icons.Outlined.Info,
-                contentDescription = "Information IA",
-                tint = extended.info,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = "Mode hors-ligne : les réponses d'exemple utilisent le moteur local. Les fonctionnalités IA Gemini en direct nécessitent Firebase.",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = "Information IA",
+                    tint = extended.info,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "Mode local actif : ajoute ta clé API Gemini dans Paramètres pour activer le mentor IA en direct.",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            if (onOpenSettings != null) {
+                TextButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.testTag("ai_banner_configure_button")
+                ) {
+                    Text("Configurer")
+                }
+            }
         }
     }
 }

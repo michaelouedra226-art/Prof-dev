@@ -19,11 +19,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -43,13 +46,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.domain.curriculum.CurriculumCatalog
 import com.example.domain.model.LearningPace
 import com.example.domain.model.LearningStyle
 import com.example.ui.components.AetherButton
 import com.example.ui.components.AetherButtonVariant
-import com.example.ui.components.FirebaseAiNoticeBanner
+import com.example.ui.components.AiApiKeyNoticeBanner
 import com.example.ui.theme.LocalAetherColors
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -63,7 +69,8 @@ fun OnboardingScreen(
         learningStyle: LearningStyle,
         pace: LearningPace,
         dailyGoalMinutes: Int,
-        diagnosticScore: Int
+        diagnosticScore: Int,
+        geminiApiKey: String
     ) -> Unit
 ) {
     var step by rememberSaveable { mutableIntStateOf(0) }
@@ -75,6 +82,8 @@ fun OnboardingScreen(
     var dailyMinutes by rememberSaveable { mutableIntStateOf(30) }
     var q1Selection by rememberSaveable { mutableIntStateOf(-1) }
     var q2Selection by rememberSaveable { mutableIntStateOf(-1) }
+    var onboardingApiKey by rememberSaveable { mutableStateOf("") }
+    var showApiKey by rememberSaveable { mutableStateOf(false) }
 
     val extended = LocalAetherColors.current
 
@@ -129,7 +138,7 @@ fun OnboardingScreen(
                 Spacer(modifier = Modifier.height(28.dp))
 
                 if (!isCloudAiConnected) {
-                    FirebaseAiNoticeBanner()
+                    AiApiKeyNoticeBanner()
                     Spacer(modifier = Modifier.height(20.dp))
                 }
 
@@ -395,7 +404,35 @@ fun OnboardingScreen(
                                         )
                                     }
                                 }
-                                Spacer(modifier = Modifier.height(28.dp))
+                                Spacer(modifier = Modifier.height(20.dp))
+                                OutlinedTextField(
+                                    value = onboardingApiKey,
+                                    onValueChange = { onboardingApiKey = it },
+                                    label = { Text("Clé API Gemini (optionnel)") },
+                                    placeholder = { Text("AIza…") },
+                                    singleLine = true,
+                                    visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Password,
+                                        autoCorrectEnabled = false
+                                    ),
+                                    trailingIcon = {
+                                        IconButton(onClick = { showApiKey = !showApiKey }) {
+                                            Icon(
+                                                imageVector = if (showApiKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                                contentDescription = if (showApiKey) "Masquer la clé" else "Afficher la clé"
+                                            )
+                                        }
+                                    },
+                                    supportingText = {
+                                        Text("Chiffrée localement. Modifiable à tout moment dans Paramètres.")
+                                    },
+                                    shape = MaterialTheme.shapes.small,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("onboarding_api_key_input")
+                                )
+                                Spacer(modifier = Modifier.height(24.dp))
                                 AetherButton(
                                     label = "Commencer ma première session",
                                     onClick = {
@@ -406,7 +443,8 @@ fun OnboardingScreen(
                                             learningStyle,
                                             pace,
                                             dailyMinutes,
-                                            score
+                                            score,
+                                            onboardingApiKey
                                         )
                                     },
                                     icon = Icons.AutoMirrored.Outlined.ArrowForward,

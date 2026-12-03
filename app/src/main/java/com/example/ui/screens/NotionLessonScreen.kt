@@ -67,7 +67,7 @@ import com.example.domain.model.ProgrammingLanguage
 import com.example.domain.model.QuizQuestionSpec
 import com.example.ui.components.AetherButton
 import com.example.ui.components.AetherButtonVariant
-import com.example.ui.components.FirebaseAiNoticeBanner
+import com.example.ui.components.AiApiKeyNoticeBanner
 import com.example.ui.components.InteractiveCodeEditorCard
 import com.example.ui.components.MasteryBadge
 import com.example.ui.render.CodeBlockCard
@@ -84,6 +84,7 @@ fun NotionLessonScreen(
     notion: Notion,
     state: TutorUiState,
     onBack: () -> Unit,
+    onOpenApiSettings: () -> Unit = {},
     onToggleFavorite: () -> Unit,
     onToggleReview: () -> Unit,
     onToggleFocusMode: () -> Unit,
@@ -187,7 +188,7 @@ fun NotionLessonScreen(
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 if (!state.isCloudAiConnected && !focusMode) {
-                    item { FirebaseAiNoticeBanner() }
+                    item { AiApiKeyNoticeBanner(onOpenSettings = onOpenApiSettings) }
                 }
 
                 // Header + Mastery + Smart UI Trigger ("Je n'ai pas compris")

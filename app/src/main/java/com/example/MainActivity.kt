@@ -16,12 +16,12 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.FolderCopy
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Map
-import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.FolderCopy
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Map
-import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -107,6 +107,10 @@ fun AetherAppRoot(viewModel: TutorViewModel) {
             codeLab = state.codeLab,
             isCloudAiConnected = state.isCloudAiConnected,
             onClose = viewModel::closeCodeLab,
+            onOpenApiSettings = {
+                viewModel.closeCodeLab()
+                currentTab = MainDestination.PROFILE
+            },
             onCodeChange = viewModel::updateCodeLabCode,
             onLanguageChange = viewModel::updateCodeLabLanguage,
             onRun = viewModel::runCodeLab,
@@ -120,7 +124,7 @@ fun AetherAppRoot(viewModel: TutorViewModel) {
     if (profile == null || !profile.onboardingCompleted) {
         OnboardingScreen(
             isCloudAiConnected = state.isCloudAiConnected,
-            onFinishOnboarding = { name, goal, courseId, style, pace, dailyMinutes, score ->
+            onFinishOnboarding = { name, goal, courseId, style, pace, dailyMinutes, score, apiKey ->
                 viewModel.completeOnboarding(
                     displayName = name,
                     primaryGoal = goal,
@@ -128,7 +132,8 @@ fun AetherAppRoot(viewModel: TutorViewModel) {
                     learningStyle = style,
                     pace = pace,
                     dailyGoalMinutes = dailyMinutes,
-                    diagnosticScore = score
+                    diagnosticScore = score,
+                    geminiApiKey = apiKey
                 )
             }
         )
@@ -142,6 +147,10 @@ fun AetherAppRoot(viewModel: TutorViewModel) {
             notion = activeNotion,
             state = state,
             onBack = viewModel::closeNotion,
+            onOpenApiSettings = {
+                viewModel.closeNotion()
+                currentTab = MainDestination.PROFILE
+            },
             onToggleFavorite = { viewModel.toggleFavorite(activeNotion.id) },
             onToggleReview = { viewModel.toggleMarkedForReview(activeNotion.id) },
             onToggleFocusMode = { viewModel.setFocusMode(!state.preferences.focusModeEnabled) },
@@ -236,7 +245,8 @@ fun AetherAppRoot(viewModel: TutorViewModel) {
                             state = state,
                             onOpenNotion = { viewModel.openNotion(it) },
                             onOpenChat = { currentTab = MainDestination.CHAT },
-                            onOpenCodeLab = { lang -> viewModel.openCodeLab(lang) }
+                            onOpenCodeLab = { lang -> viewModel.openCodeLab(lang) },
+                            onOpenApiSettings = { currentTab = MainDestination.PROFILE }
                         )
                         MainDestination.PATHS -> PathsScreen(
                             state = state,
@@ -250,15 +260,21 @@ fun AetherAppRoot(viewModel: TutorViewModel) {
                             onToggleChecklist = viewModel::toggleProjectChecklist,
                             onReviewProject = viewModel::reviewProject,
                             onDeleteProject = viewModel::deleteProject,
-                            onOpenInCodeLab = viewModel::openCodeLab
+                            onOpenInCodeLab = viewModel::openCodeLab,
+                            onOpenApiSettings = { currentTab = MainDestination.PROFILE }
                         )
                         MainDestination.CHAT -> ChatScreen(
                             state = state,
                             onSendMessage = viewModel::sendChatMessage,
-                            onTogglePin = viewModel::togglePinChatMessage
+                            onTogglePin = viewModel::togglePinChatMessage,
+                            onOpenApiSettings = { currentTab = MainDestination.PROFILE }
                         )
                         MainDestination.PROFILE -> ProfileSettingsScreen(
                             state = state,
+                            onSaveGeminiApiKey = viewModel::saveGeminiApiKey,
+                            onClearGeminiApiKey = viewModel::clearGeminiApiKey,
+                            onTestGeminiApiKey = viewModel::testAndSaveGeminiApiKey,
+                            onSelectGeminiModel = viewModel::setGeminiModelId,
                             onSetThemeMode = viewModel::setThemeMode,
                             onSetFontScale = viewModel::setFontScale,
                             onSetReducedMotion = viewModel::setReducedMotion,
@@ -279,6 +295,6 @@ private fun iconForDestination(dest: MainDestination, selected: Boolean): ImageV
         MainDestination.PATHS -> if (selected) Icons.Filled.Map else Icons.Outlined.Map
         MainDestination.PROJECTS -> if (selected) Icons.Filled.FolderCopy else Icons.Outlined.FolderCopy
         MainDestination.CHAT -> if (selected) Icons.Filled.AutoAwesome else Icons.Outlined.AutoAwesome
-        MainDestination.PROFILE -> if (selected) Icons.Filled.Person else Icons.Outlined.Person
+        MainDestination.PROFILE -> if (selected) Icons.Filled.Settings else Icons.Outlined.Settings
     }
 }

@@ -8,7 +8,9 @@ import com.example.data.ai.AiCodeReviewResult
 import com.example.data.ai.AiSessionContext
 import com.example.data.ai.AiTurnEvent
 import com.example.data.ai.AiTutorRepository
-import com.example.data.ai.FirebaseAiLogicRepository
+import com.example.data.ai.ApiKeyTestResult
+import com.example.data.ai.GeminiRestClient
+import com.example.data.ai.HybridAiTutorRepository
 import com.example.data.local.AetherDatabase
 import com.example.data.local.AppPreferences
 import com.example.data.local.AppPreferencesState
@@ -50,7 +52,14 @@ enum class MainDestination(val route: String, val labelFr: String) {
     PATHS("paths", "Parcours"),
     PROJECTS("projects", "Projets"),
     CHAT("chat", "Mentor"),
-    PROFILE("profile", "Profil")
+    PROFILE("profile", "Paramètres")
+}
+
+sealed interface ApiKeyTestUiState {
+    data object Idle : ApiKeyTestUiState
+    data object Testing : ApiKeyTestUiState
+    data class Success(val message: String) : ApiKeyTestUiState
+    data class Error(val message: String) : ApiKeyTestUiState
 }
 
 data class CodeLabState(
@@ -93,6 +102,9 @@ data class TutorUiState(
     val chatStatusText: String? = null,
     val bannerMessage: String? = null,
     val isCloudAiConnected: Boolean = false,
+    val isProjectGenerating: Boolean = false,
+    val isCodeReviewLoading: Boolean = false,
+    val apiKeyTestState: ApiKeyTestUiState = ApiKeyTestUiState.Idle,
     val shouldNavigateToChat: Boolean = false,
     val activeSnapshots: List<CodeSnapshotEntity> = emptyList()
 )
@@ -103,7 +115,7 @@ class TutorViewModel @JvmOverloads constructor(
         dao = AetherDatabase.getInstance(application).aetherDao(),
         prefs = AppPreferences(application)
     ),
-    private val aiRepository: AiTutorRepository = FirebaseAiLogicRepository(application)
+    private val aiRepository: AiTutorRepository = HybridAiTutorRepository()
 ) : AndroidViewModel(application) {
 
     private data class EphemeralState(
@@ -117,6 +129,9 @@ class TutorViewModel @JvmOverloads constructor(
         val streamingChatText: String? = null,
         val chatStatusText: String? = null,
         val bannerMessage: String? = null,
+        val isProjectGenerating: Boolean = false,
+        val isCodeReviewLoading: Boolean = false,
+        val apiKeyTestState: ApiKeyTestUiState = ApiKeyTestUiState.Idle,
         val shouldNavigateToChat: Boolean = false
     )
 
@@ -167,13 +182,16 @@ class TutorViewModel @JvmOverloads constructor(
             streamingChatText = eph.streamingChatText,
             chatStatusText = eph.chatStatusText,
             bannerMessage = eph.bannerMessage,
-            isCloudAiConnected = aiRepository.isCloudAiConnected,
+            isCloudAiConnected = p1.prefs.hasGeminiApiKey,
+            isProjectGenerating = eph.isProjectGenerating,
+            isCodeReviewLoading = eph.isCodeReviewLoading,
+            apiKeyTestState = eph.apiKeyTestState,
             shouldNavigateToChat = eph.shouldNavigateToChat
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = TutorUiState(isLoading = true, isCloudAiConnected = aiRepository.isCloudAiConnected)
+        initialValue = TutorUiState(isLoading = true)
     )
 
     private data class PersistedPart1(
@@ -196,7 +214,8 @@ class TutorViewModel @JvmOverloads constructor(
         learningStyle: LearningStyle,
         pace: LearningPace,
         dailyGoalMinutes: Int,
-        diagnosticScore: Int
+        diagnosticScore: Int,
+        geminiApiKey: String = ""
     ) {
         viewModelScope.launch {
             val evaluatedLevel = when (diagnosticScore) {
@@ -215,9 +234,88 @@ class TutorViewModel @JvmOverloads constructor(
                 onboardingCompleted = true
             )
             repository.saveProfile(profile)
+            val cleanKey = GeminiRestClient.sanitizeApiKey(geminiApiKey)
+            if (cleanKey.isNotEmpty()) {
+                repository.setGeminiApiKey(cleanKey)
+            }
             val starterNotion = CurriculumCatalog.notionsForCourse(focusCourseId).firstOrNull()
                 ?: CurriculumCatalog.allNotions.first()
             repository.saveLastPosition(starterNotion.id, 0)
+        }
+    }
+
+    fun saveGeminiApiKey(rawKey: String) {
+        val cleanKey = GeminiRestClient.sanitizeApiKey(rawKey)
+        viewModelScope.launch {
+            repository.setGeminiApiKey(cleanKey)
+            ephemeral.update {
+                it.copy(
+                    apiKeyTestState = if (cleanKey.isNotEmpty()) {
+                        ApiKeyTestUiState.Success("Clé API enregistrée localement. Tu peux la tester ci-dessous.")
+                    } else {
+                        ApiKeyTestUiState.Idle
+                    },
+                    bannerMessage = if (cleanKey.isNotEmpty()) {
+                        "Clé API Gemini enregistrée."
+                    } else {
+                        "Clé API Gemini supprimée."
+                    }
+                )
+            }
+        }
+    }
+
+    fun clearGeminiApiKey() {
+        viewModelScope.launch {
+            repository.clearGeminiApiKey()
+            ephemeral.update {
+                it.copy(
+                    apiKeyTestState = ApiKeyTestUiState.Idle,
+                    bannerMessage = "Clé API supprimée. Mode local actif."
+                )
+            }
+        }
+    }
+
+    fun setGeminiModelId(modelId: String) {
+        val cleanModel = GeminiRestClient.sanitizeModelId(modelId)
+        viewModelScope.launch {
+            repository.setGeminiModelId(cleanModel)
+            ephemeral.update { it.copy(apiKeyTestState = ApiKeyTestUiState.Idle) }
+        }
+    }
+
+    fun testAndSaveGeminiApiKey(candidateKey: String) {
+        val prefs = uiState.value.preferences
+        val cleanCandidate = GeminiRestClient.sanitizeApiKey(candidateKey)
+        val keyToTest = cleanCandidate.ifEmpty { prefs.geminiApiKey }
+        if (keyToTest.isEmpty()) {
+            ephemeral.update {
+                it.copy(apiKeyTestState = ApiKeyTestUiState.Error("Saisis d'abord ta clé API Gemini."))
+            }
+            return
+        }
+        viewModelScope.launch {
+            ephemeral.update { it.copy(apiKeyTestState = ApiKeyTestUiState.Testing) }
+            when (val result = aiRepository.testApiKey(keyToTest, prefs.geminiModelId)) {
+                is ApiKeyTestResult.Success -> {
+                    if (cleanCandidate.isNotEmpty()) {
+                        repository.setGeminiApiKey(keyToTest)
+                    }
+                    ephemeral.update {
+                        it.copy(
+                            apiKeyTestState = ApiKeyTestUiState.Success(
+                                "Connexion validée (${result.modelName}) — clé prête."
+                            )
+                        )
+                    }
+                }
+                is ApiKeyTestResult.Failure -> {
+                    ephemeral.update {
+                        it.copy(apiKeyTestState = ApiKeyTestUiState.Error(result.messageFr))
+                    }
+                }
+            }
         }
     }
 
@@ -284,38 +382,51 @@ class TutorViewModel @JvmOverloads constructor(
 
     fun submitExercise(notionId: String, exercise: ExerciseSpec) {
         val code = ephemeral.value.exerciseCodeById[exercise.id] ?: exercise.starterCode
+        val prefs = uiState.value.preferences
         viewModelScope.launch {
-            repository.saveCodeSnapshot("exercise_${exercise.id}", exercise.language, code)
-            val review = aiRepository.reviewCode(code, exercise.language, notionId, exercise)
-            ephemeral.update {
-                it.copy(exerciseReviewById = it.exerciseReviewById + (exercise.id to review))
-            }
-            if (review.isValid) {
-                val allQuizCorrect = checkNotionQuizPassed(notionId)
-                val targetLevel = if (allQuizCorrect) MasteryLevel.MASTERED else MasteryLevel.COMPETENT
-                repository.updateMastery(
+            ephemeral.update { it.copy(isCodeReviewLoading = true) }
+            try {
+                repository.saveCodeSnapshot("exercise_${exercise.id}", exercise.language, code)
+                val review = aiRepository.reviewCode(
+                    code = code,
+                    language = exercise.language,
                     notionId = notionId,
-                    newLevel = targetLevel,
-                    evidence = "Exercice ${exercise.title} validé",
-                    isSuccess = true
+                    exercise = exercise,
+                    apiKey = prefs.geminiApiKey,
+                    modelId = prefs.geminiModelId
                 )
                 ephemeral.update {
-                    it.copy(
-                        bannerMessage = "Exercice validé ! Niveau atteint : ${targetLevel.labelFr}."
+                    it.copy(exerciseReviewById = it.exerciseReviewById + (exercise.id to review))
+                }
+                if (review.isValid) {
+                    val allQuizCorrect = checkNotionQuizPassed(notionId)
+                    val targetLevel = if (allQuizCorrect) MasteryLevel.MASTERED else MasteryLevel.COMPETENT
+                    repository.updateMastery(
+                        notionId = notionId,
+                        newLevel = targetLevel,
+                        evidence = "Exercice ${exercise.title} validé",
+                        isSuccess = true
+                    )
+                    ephemeral.update {
+                        it.copy(
+                            bannerMessage = "Exercice validé ! Niveau atteint : ${targetLevel.labelFr}."
+                        )
+                    }
+                } else {
+                    repository.recordErrorPattern(
+                        notionId = notionId,
+                        errorType = review.detectedErrorType ?: "exercise_error",
+                        description = review.explanationText.take(180)
+                    )
+                    repository.updateMastery(
+                        notionId = notionId,
+                        newLevel = MasteryLevel.FAMILIAR,
+                        evidence = "Tentative exercice ${exercise.title}",
+                        isSuccess = false
                     )
                 }
-            } else {
-                repository.recordErrorPattern(
-                    notionId = notionId,
-                    errorType = review.detectedErrorType ?: "exercise_error",
-                    description = review.explanationText.take(180)
-                )
-                repository.updateMastery(
-                    notionId = notionId,
-                    newLevel = MasteryLevel.FAMILIAR,
-                    evidence = "Tentative exercice ${exercise.title}",
-                    isSuccess = false
-                )
+            } finally {
+                ephemeral.update { it.copy(isCodeReviewLoading = false) }
             }
         }
     }
@@ -437,17 +548,30 @@ class TutorViewModel @JvmOverloads constructor(
 
     fun reviewCodeLabWithMentor() {
         val lab = ephemeral.value.codeLab
+        val prefs = uiState.value.preferences
         viewModelScope.launch {
-            val review = aiRepository.reviewCode(lab.code, lab.language, ephemeral.value.activeNotionId, null)
-            ephemeral.update {
-                it.copy(
-                    codeLab = lab.copy(
-                        consoleOutput = review.consoleOutput,
-                        reviewFeedback = review.explanationText,
-                        highlightedLine = review.highlightedLine,
-                        isValid = review.isValid
-                    )
+            ephemeral.update { it.copy(isCodeReviewLoading = true) }
+            try {
+                val review = aiRepository.reviewCode(
+                    code = lab.code,
+                    language = lab.language,
+                    notionId = ephemeral.value.activeNotionId,
+                    exercise = null,
+                    apiKey = prefs.geminiApiKey,
+                    modelId = prefs.geminiModelId
                 )
+                ephemeral.update {
+                    it.copy(
+                        codeLab = lab.copy(
+                            consoleOutput = review.consoleOutput,
+                            reviewFeedback = review.explanationText,
+                            highlightedLine = review.highlightedLine,
+                            isValid = review.isValid
+                        )
+                    )
+                }
+            } finally {
+                ephemeral.update { it.copy(isCodeReviewLoading = false) }
             }
         }
     }
@@ -473,7 +597,9 @@ class TutorViewModel @JvmOverloads constructor(
                     currentNotion = activeNotion,
                     masteryMap = snapshotState.masteryMap,
                     recentErrors = snapshotState.errorPatterns,
-                    recentMessages = snapshotState.chatMessages.takeLast(8)
+                    recentMessages = snapshotState.chatMessages.takeLast(8),
+                    apiKey = snapshotState.preferences.geminiApiKey,
+                    modelId = snapshotState.preferences.geminiModelId
                 )
                 aiRepository.streamMentorTurn(trimmed, context).collect { event ->
                     when (event) {
@@ -512,7 +638,7 @@ class TutorViewModel @JvmOverloads constructor(
                     it.copy(
                         streamingChatText = null,
                         chatStatusText = null,
-                        bannerMessage = e.localizedMessage ?: "Erreur lors de l'interaction avec le mentor."
+                        bannerMessage = e.localizedMessage ?: "Erreur lors de l'interaction avec Gemini."
                     )
                 }
             }
@@ -561,8 +687,24 @@ class TutorViewModel @JvmOverloads constructor(
     fun proposeProject() {
         viewModelScope.launch {
             val state = uiState.value
-            val proposal = aiRepository.proposeGuidedProject(state.profile, state.masteryMap)
-            repository.saveProject(proposal)
+            ephemeral.update { it.copy(isProjectGenerating = true) }
+            try {
+                val proposal = aiRepository.proposeGuidedProject(
+                    profile = state.profile,
+                    masteryMap = state.masteryMap,
+                    apiKey = state.preferences.geminiApiKey,
+                    modelId = state.preferences.geminiModelId
+                )
+                repository.saveProject(proposal)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ephemeral.update {
+                    it.copy(bannerMessage = e.localizedMessage ?: "Impossible de générer le projet via Gemini.")
+                }
+            } finally {
+                ephemeral.update { it.copy(isProjectGenerating = false) }
+            }
         }
     }
 
@@ -588,9 +730,22 @@ class TutorViewModel @JvmOverloads constructor(
     }
 
     fun reviewProject(project: UserProjectRecord) {
+        val prefs = uiState.value.preferences
         viewModelScope.launch {
-            val review = aiRepository.reviewCode(project.code, project.language, null, null)
-            repository.saveProject(project.copy(aiReviewNotes = review.explanationText))
+            ephemeral.update { it.copy(isCodeReviewLoading = true) }
+            try {
+                val review = aiRepository.reviewCode(
+                    code = project.code,
+                    language = project.language,
+                    notionId = null,
+                    exercise = null,
+                    apiKey = prefs.geminiApiKey,
+                    modelId = prefs.geminiModelId
+                )
+                repository.saveProject(project.copy(aiReviewNotes = review.explanationText))
+            } finally {
+                ephemeral.update { it.copy(isCodeReviewLoading = false) }
+            }
         }
     }
 

@@ -298,6 +298,9 @@ class TutorRepository(
     suspend fun setReducedMotion(enabled: Boolean) = prefs.setReducedMotion(enabled)
     suspend fun setFocusMode(enabled: Boolean) = prefs.setFocusMode(enabled)
     suspend fun setAiProactivityHigh(high: Boolean) = prefs.setAiProactivityHigh(high)
+    suspend fun setGeminiApiKey(rawKey: String) = prefs.setGeminiApiKey(rawKey)
+    suspend fun clearGeminiApiKey() = prefs.clearGeminiApiKey()
+    suspend fun setGeminiModelId(modelId: String) = prefs.setGeminiModelId(modelId)
 
     suspend fun clearChatHistory() = dao.clearChatMessages()
 

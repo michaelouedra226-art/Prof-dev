@@ -48,8 +48,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.example.domain.model.ChatMessageRecord
 import com.example.domain.model.ChatSender
+import com.example.ui.components.AiApiKeyNoticeBanner
 import com.example.ui.components.EmptyStateView
-import com.example.ui.components.FirebaseAiNoticeBanner
 import com.example.ui.theme.LocalAetherColors
 import com.example.ui.viewmodel.TutorUiState
 import org.json.JSONObject
@@ -59,7 +59,8 @@ import org.json.JSONObject
 fun ChatScreen(
     state: TutorUiState,
     onSendMessage: (String) -> Unit,
-    onTogglePin: (Long, Boolean) -> Unit
+    onTogglePin: (Long, Boolean) -> Unit,
+    onOpenApiSettings: () -> Unit = {}
 ) {
     var inputText by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -92,7 +93,7 @@ fun ChatScreen(
         ) {
             if (!state.isCloudAiConnected) {
                 Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
-                    FirebaseAiNoticeBanner()
+                    AiApiKeyNoticeBanner(onOpenSettings = onOpenApiSettings)
                 }
             }
 
