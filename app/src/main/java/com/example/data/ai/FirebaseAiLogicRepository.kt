@@ -16,8 +16,8 @@ import com.example.domain.model.UserLearningProfile
 import com.example.domain.model.UserProjectRecord
 import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.FirebaseAI
-import com.google.firebase.ai.GenerativeBackend
 import com.google.firebase.ai.GenerativeModel
+import com.google.firebase.ai.type.GenerativeBackend
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
