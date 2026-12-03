@@ -1,0 +1,6 @@
+{
+  "name": "Aether Tutor",
+  "description": "Professeur personnel de programmation assisté par IA : cours interactifs, éditeur de code, schémas dynamiques, quiz adaptatifs et progression par maîtrise.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
